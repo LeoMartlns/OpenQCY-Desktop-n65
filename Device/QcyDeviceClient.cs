@@ -15,6 +15,7 @@ public sealed class QcyDeviceClient : IAsyncDisposable
 
     private readonly IBluetoothDeviceConnection _connection;
     private readonly SemaphoreSlim _commandLock = new(1, 1);
+    private readonly CancellationTokenSource _disposeCts = new();
     private readonly object _stateLock = new();
     private readonly Dictionary<byte, TaskCompletionSource<byte[]>> _pendingResponses = [];
     private readonly Dictionary<byte, TaskCompletionSource<byte>> _pendingAcknowledgements = [];
@@ -23,7 +24,7 @@ public sealed class QcyDeviceClient : IAsyncDisposable
     private readonly Guid _notificationUuid;
     private byte _sequence;
     private DateTimeOffset _lastNoiseChange = DateTimeOffset.MinValue;
-    private bool _disposed;
+    private int _disposed;
 
     private QcyDeviceClient(IBluetoothDeviceConnection connection)
     {
@@ -263,14 +264,15 @@ public sealed class QcyDeviceClient : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
         _connection.ValueChanged -= Connection_ValueChanged;
         _connection.Disconnected -= Connection_Disconnected;
+        await _disposeCts.CancelAsync();
+
         lock (_stateLock)
         {
             foreach (var pending in _pendingResponses.Values)
@@ -287,7 +289,13 @@ public sealed class QcyDeviceClient : IAsyncDisposable
             _pendingAcknowledgements.Clear();
         }
 
-        _commandLock.Dispose();
+        // Wait briefly for any in-flight command to leave the critical section before disposing the lock.
+        if (await _commandLock.WaitAsync(TimeSpan.FromSeconds(3)))
+        {
+            _commandLock.Dispose();
+        }
+
+        _disposeCts.Dispose();
         await _connection.DisposeAsync();
     }
 
@@ -405,14 +413,22 @@ public sealed class QcyDeviceClient : IAsyncDisposable
     }
 
     // LDAC and game mode restart the N65 link right after the acknowledgement, so it is the only
-    // confirmation available.
+    // confirmation available. If the link drops immediately after the GATT write completes, the
+    // earbuds may have restarted before Windows delivered the ACK; the reconnection readback will
+    // confirm the final state.
     private async Task WriteBeforeRestartAsync(
         byte opcode,
         byte[] packet,
         Func<QcyDeviceState, QcyDeviceState> update,
         CancellationToken cancellationToken)
     {
-        if (await SendAndAwaitAsync(opcode, packet, cancellationToken, acceptAcknowledgement: true) is null)
+        var result = await SendAndAwaitAsync(
+            opcode,
+            packet,
+            cancellationToken,
+            acceptAcknowledgement: true,
+            acceptDisconnectAfterWrite: true);
+        if (result is null)
         {
             throw new InvalidOperationException(
                 $"The earbuds did not acknowledge command 0x{opcode:X2}; the change was not considered applied.");
@@ -466,14 +482,21 @@ public sealed class QcyDeviceClient : IAsyncDisposable
         byte expectedOpcode,
         byte[] packet,
         CancellationToken cancellationToken,
-        bool acceptAcknowledgement = false)
+        bool acceptAcknowledgement = false,
+        bool acceptDisconnectAfterWrite = false)
     {
-        await _commandLock.WaitAsync(cancellationToken);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _disposeCts.Token);
+        var effectiveToken = linkedCts.Token;
+
+        await _commandLock.WaitAsync(effectiveToken);
         TaskCompletionSource<byte[]> completion;
         TaskCompletionSource<byte>? acknowledgement = null;
         byte sequence = 0;
+        var writeCompleted = false;
         try
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             completion = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_stateLock)
             {
@@ -488,17 +511,18 @@ public sealed class QcyDeviceClient : IAsyncDisposable
 
             var data = _isJieli ? QcyJieliFrame.Wrap(sequence, packet) : packet;
             Trace($"tx {Convert.ToHexString(data)}");
-            await _connection.WriteAsync(_commandUuid, data, cancellationToken);
+            await _connection.WriteAsync(_commandUuid, data, effectiveToken);
+            writeCompleted = true;
 
             try
             {
                 if (acknowledgement is null)
                 {
-                    return await completion.Task.WaitAsync(ResponseTimeout, cancellationToken);
+                    return await completion.Task.WaitAsync(ResponseTimeout, effectiveToken);
                 }
 
                 var first = await Task.WhenAny(completion.Task, acknowledgement.Task)
-                    .WaitAsync(ResponseTimeout, cancellationToken);
+                    .WaitAsync(ResponseTimeout, effectiveToken);
                 if (first == completion.Task)
                 {
                     return await completion.Task;
@@ -516,11 +540,16 @@ public sealed class QcyDeviceClient : IAsyncDisposable
                     return completion.Task.IsCompletedSuccessfully ? completion.Task.Result : [];
                 }
 
-                return await completion.Task.WaitAsync(PushTimeout, cancellationToken);
+                return await completion.Task.WaitAsync(PushTimeout, effectiveToken);
             }
             catch (TimeoutException)
             {
                 return null;
+            }
+            catch (DeviceDisconnectedDuringCommandException) when (acceptDisconnectAfterWrite && writeCompleted)
+            {
+                Trace($"link restarted after tx 0x{expectedOpcode:X2}; verifying state on reconnect");
+                return [];
             }
         }
         finally
@@ -610,15 +639,18 @@ public sealed class QcyDeviceClient : IAsyncDisposable
         {
             foreach (var pending in _pendingResponses.Values)
             {
-                pending.TrySetException(new InvalidOperationException("The earbuds disconnected during the command."));
+                pending.TrySetException(new DeviceDisconnectedDuringCommandException());
             }
 
             foreach (var pending in _pendingAcknowledgements.Values)
             {
-                pending.TrySetException(new InvalidOperationException("The earbuds disconnected during the command."));
+                pending.TrySetException(new DeviceDisconnectedDuringCommandException());
             }
         }
     }
+
+    private sealed class DeviceDisconnectedDuringCommandException()
+        : InvalidOperationException("The earbuds disconnected during the command.");
 
     private void ApplyCommand(QcyCommand command)
     {

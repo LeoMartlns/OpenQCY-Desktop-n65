@@ -23,24 +23,31 @@
                     <Border Width="44" Height="44" Background="{StaticResource OpenQCYAccentStrongBrush}" CornerRadius="14">
                         <FontIcon Glyph="&#xE95B;" FontSize="21" />
                     </Border>
-                    <StackPanel MaxWidth="182" VerticalAlignment="Center">
+                    <StackPanel MaxWidth="148" VerticalAlignment="Center">
                         <TextBlock FontSize="15" FontWeight="SemiBold" Text="{x:Bind ViewModel.DeviceName, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Ellipse Width="6" Height="6" Fill="{StaticResource OpenQCYAccentStrongBrush}" />
+                            <Ellipse Width="6" Height="6">
+                                <Ellipse.Fill>
+                                    <SolidColorBrush Color="{x:Bind ViewModel.ConnectionIndicatorColor, Mode=OneWay}" />
+                                </Ellipse.Fill>
+                            </Ellipse>
                             <TextBlock Style="{StaticResource CaptionStyle}" Text="{x:Bind ViewModel.ConnectionStatus, Mode=OneWay}" TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </StackPanel>
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
-                    <Button Width="36" Height="36" CornerRadius="18" Style="{StaticResource RoundIconButtonStyle}" Click="OpenDesktop_Click" ToolTipService.ToolTip="Open settings">
-                        <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+                    <Button Width="34" Height="34" CornerRadius="17" Style="{StaticResource RoundIconButtonStyle}" Command="{x:Bind ViewModel.DiscoverDevicesCommand}" IsEnabled="{x:Bind ViewModel.IsNotBusy, Mode=OneWay}" ToolTipService.ToolTip="Connect / refresh">
+                        <FontIcon Glyph="&#xE72C;" FontSize="13" />
                     </Button>
-                    <Button Width="36" Height="36" CornerRadius="18" Style="{StaticResource RoundIconButtonStyle}" Click="Close_Click" ToolTipService.ToolTip="Close panel">
-                        <FontIcon Glyph="&#xE711;" FontSize="14" />
+                    <Button Width="34" Height="34" CornerRadius="17" Style="{StaticResource RoundIconButtonStyle}" Click="OpenDesktop_Click" ToolTipService.ToolTip="Open settings">
+                        <FontIcon Glyph="&#xE8A7;" FontSize="13" />
                     </Button>
-                    <Button Width="36" Height="36" CornerRadius="18" Style="{StaticResource RoundIconButtonStyle}" Click="Exit_Click" ToolTipService.ToolTip="Exit OpenQCY">
-                        <FontIcon Glyph="&#xE7E8;" FontSize="14" />
+                    <Button Width="34" Height="34" CornerRadius="17" Style="{StaticResource RoundIconButtonStyle}" Click="Close_Click" ToolTipService.ToolTip="Close panel">
+                        <FontIcon Glyph="&#xE711;" FontSize="13" />
+                    </Button>
+                    <Button Width="34" Height="34" CornerRadius="17" Style="{StaticResource RoundIconButtonStyle}" Click="Exit_Click" ToolTipService.ToolTip="Exit OpenQCY">
+                        <FontIcon Glyph="&#xE7E8;" FontSize="13" />
                     </Button>
                 </StackPanel>
             </Grid>

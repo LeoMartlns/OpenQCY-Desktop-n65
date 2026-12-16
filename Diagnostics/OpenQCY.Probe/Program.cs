@@ -7,10 +7,28 @@ Console.OutputEncoding = Encoding.UTF8;
 var willDisableWearDetection = args.Contains("--disable-wear-detection", StringComparer.OrdinalIgnoreCase);
 var willTestN65Writes = args.Contains("--n65-write-test", StringComparer.OrdinalIgnoreCase);
 var windowsBatteryOnly = args.Contains("--windows-battery", StringComparer.OrdinalIgnoreCase);
+bool? requestedGameMode = null;
+for (var index = 0; index < args.Length - 1; index++)
+{
+    if (string.Equals(args[index], "--game-mode", StringComparison.OrdinalIgnoreCase))
+    {
+        if (string.Equals(args[index + 1], "on", StringComparison.OrdinalIgnoreCase))
+        {
+            requestedGameMode = true;
+        }
+        else if (string.Equals(args[index + 1], "off", StringComparison.OrdinalIgnoreCase))
+        {
+            requestedGameMode = false;
+        }
+    }
+}
+
 Console.WriteLine(willDisableWearDetection
     ? "OpenQCY Probe · diagnostics and requested wear-detection change"
     : willTestN65Writes
     ? "OpenQCY Probe · diagnostics and reversible N65 write test"
+    : requestedGameMode.HasValue
+    ? $"OpenQCY Probe · diagnostics and game mode {(requestedGameMode.Value ? "on" : "off")}"
     : "OpenQCY Probe · read-only local diagnostics");
 Console.WriteLine("Open the case and keep both earbuds near the computer.");
 
@@ -20,7 +38,7 @@ if (windowsBatteryOnly)
     var windowsBattery = await transport.FindWindowsBatteryAsync();
     if (windowsBattery is null)
     {
-        Console.Error.WriteLine("Windows did not provide a battery reading for the N70.");
+        Console.Error.WriteLine("Windows did not provide a battery reading for the QCY earbuds.");
         return 3;
     }
 
@@ -137,6 +155,15 @@ if (willTestN65Writes && client.IsJieli)
         $"dynamic EQ {(originalDynamicEqualizer ? "on" : "off")}",
         () => client.SetDynamicEqualizerAsync(originalDynamicEqualizer),
         () => client.State.DynamicEqualizerEnabled == originalDynamicEqualizer);
+}
+
+if (requestedGameMode.HasValue)
+{
+    Console.WriteLine($"Setting game mode {(requestedGameMode.Value ? "on" : "off")}…");
+    await client.SetGameModeAsync(requestedGameMode.Value);
+    Console.WriteLine(client.IsJieli
+        ? $"Game mode command acknowledged; the N65 will briefly restart its link. Reported state: {BooleanText(client.State.GameModeEnabled)}"
+        : $"Game mode after confirmation: {BooleanText(client.State.GameModeEnabled)}");
 }
 
 if (willDisableWearDetection)

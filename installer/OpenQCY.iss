@@ -1,10 +1,10 @@
 #define AppName "OpenQCY Desktop"
 #define AppExeName "OpenQCY.Desktop.exe"
 #define AppPublisher "OpenQCY Community"
-#define AppUrl "https://github.com/GiorgioRafael/OpenQCY-Desktop"
+#define AppUrl "https://github.com/LeoMartlns/OpenQCY-Desktop-n65"
 
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.3.0"
 #endif
 
 #ifndef SourceDir

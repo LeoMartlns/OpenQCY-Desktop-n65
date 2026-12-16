@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.Input;
 using H.NotifyIcon;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using OpenQCY_Desktop.ViewModels;
 using Windows.Graphics;
 
 namespace OpenQCY_Desktop;
@@ -10,6 +11,7 @@ public sealed partial class MainWindow : Window
 {
     private TrayFlyoutWindow? _trayFlyoutWindow;
 
+    public MainPageViewModel ViewModel => App.ViewModel;
     public IRelayCommand ShowTrayFlyoutCommand { get; }
 
     public MainWindow()

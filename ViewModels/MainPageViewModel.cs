@@ -1,10 +1,12 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.UI.Xaml.Controls;
 using OpenQCY_Desktop.Bluetooth;
 using OpenQCY_Desktop.Device;
 using OpenQCY_Desktop.Protocol;
 using OpenQCY_Desktop.Services;
+using Windows.UI;
 
 namespace OpenQCY_Desktop.ViewModels;
 
@@ -50,19 +52,32 @@ public partial class MainPageViewModel : ObservableObject
             ["Anti-wind"] = QcyNoiseCancellationMode.AntiWind,
         };
 
+    private static readonly TimeSpan RestartAutoApplyCooldown = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan[] ReconnectRetryDelays =
+    [
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(4),
+        TimeSpan.FromSeconds(6),
+    ];
+    private const int MaxProtocolLogEntries = 50;
+
     private readonly ProfileStore _profileStore = new();
     private readonly WindowsStartupService _windowsStartupService = new();
     private readonly IBluetoothTransport _bluetoothTransport = new WindowsBluetoothTransport();
+    private readonly List<string> _protocolLogEntries = [];
     private IBluetoothDeviceConnection? _connection;
     private QcyDeviceClient? _deviceClient;
     private IReadOnlyDictionary<string, byte> _equalizerPresetIds = N70EqualizerPresetIds;
     private CancellationTokenSource? _promptVolumeDebounce;
     private CancellationTokenSource? _channelBalanceDebounce;
     private CancellationTokenSource? _customEqualizerDebounce;
+    private CancellationTokenSource? _reconnectCancellation;
     private List<SavedEqualizerCurve> _savedEqualizerCurves = [];
     private CancellationTokenSource? _noiseControlCancellation;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _batteryRefreshTimer;
     private QcyNoiseControlState? _pendingNoiseControl;
+    private (string Label, bool Expected)? _pendingRestartVerification;
+    private DateTimeOffset _lastAutoAppliedRestartAt = DateTimeOffset.MinValue;
     private long _noiseControlRequestVersion;
     private ulong? _knownBluetoothAddress;
     private ulong? _knownControlAddress;
@@ -280,6 +295,12 @@ public partial class MainPageViewModel : ObservableObject
     public partial bool IsBusy { get; set; }
 
     [ObservableProperty]
+    public partial bool IsReconnecting { get; set; }
+
+    [ObservableProperty]
+    public partial string ProtocolLogText { get; set; } = "No Bluetooth frames recorded yet.";
+
+    [ObservableProperty]
     public partial bool WearDetectionSupported { get; set; }
 
     [ObservableProperty]
@@ -299,9 +320,48 @@ public partial class MainPageViewModel : ObservableObject
 
     public bool IsN70Model => !IsN65Model;
 
+    public bool IsNotBusy => !IsBusy;
+
+    public bool ShowActivityBar => IsBusy || IsReconnecting;
+
     public string ModelLabel => IsN65Model ? "MeloBuds N65" : "MeloBuds N70";
 
     public bool ShowCancellationModes => IsNoiseCancellationSelected && !IsN65Model;
+
+    public string GameModeDescription => IsN65Model
+        ? "Low latency for games and videos. Changing it briefly restarts the earbuds' connection."
+        : "Prioritizes low latency for games and videos on your PC.";
+
+    public Color ConnectionIndicatorColor => IsDeviceConnected
+        ? Color.FromArgb(255, 39, 194, 130)
+        : (IsBusy || IsReconnecting)
+            ? Color.FromArgb(255, 255, 179, 92)
+            : Color.FromArgb(255, 108, 118, 133);
+
+    public InfoBarSeverity ConnectionInfoSeverity => IsDeviceConnected
+        ? InfoBarSeverity.Success
+        : (IsBusy || IsReconnecting)
+            ? InfoBarSeverity.Informational
+            : InfoBarSeverity.Warning;
+
+    public string TrayToolTipText
+    {
+        get
+        {
+            if (IsDeviceConnected)
+            {
+                var gameSuffix = GameModeEnabled ? " · Game mode ON" : "";
+                return $"OpenQCY · {ModelLabel} · L {LeftBatteryDisplay} R {RightBatteryDisplay}{gameSuffix}";
+            }
+
+            if (IsReconnecting)
+            {
+                return $"OpenQCY · {ModelLabel} · Reconnecting…";
+            }
+
+            return $"OpenQCY · {ModelLabel} · Disconnected";
+        }
+    }
 
     public async Task StartAsync()
     {
@@ -320,11 +380,18 @@ public partial class MainPageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task DiscoverDevicesAsync()
+    private Task DiscoverDevicesAsync() => DiscoverDevicesCoreAsync(isScheduledReconnect: false);
+
+    private async Task DiscoverDevicesCoreAsync(bool isScheduledReconnect)
     {
         if (IsBusy)
         {
             return;
+        }
+
+        if (!isScheduledReconnect)
+        {
+            CancelPendingReconnect();
         }
 
         IsBusy = true;
@@ -332,7 +399,7 @@ public partial class MainPageViewModel : ObservableObject
         BluetoothBatteryInfo? windowsBattery = null;
         try
         {
-            await DisconnectCoreAsync(updateStatus: false);
+            await DisconnectCoreAsync(updateStatus: false, cancelReconnect: !isScheduledReconnect);
             windowsBattery = await _bluetoothTransport.FindWindowsBatteryAsync();
             if (windowsBattery is not null)
             {
@@ -395,26 +462,57 @@ public partial class MainPageViewModel : ObservableObject
 
             ApplyDeviceState(_deviceClient!.State);
 
+            var pendingVerification = _pendingRestartVerification;
+            _pendingRestartVerification = null;
+            IsReconnecting = false;
+
+            if (pendingVerification is { } verification)
+            {
+                var actual = verification.Label == "Game mode"
+                    ? _deviceClient.State.GameModeEnabled
+                    : _deviceClient.State.LdacEnabled;
+                ApplyDeviceState(_deviceClient.State);
+                DiscoveryStatus = "QCY control channel reconnected and validated";
+                BatteryStatus = "Updates automatically while the control channel is connected";
+                Save();
+                SaveStatus = actual == verification.Expected
+                    ? $"{verification.Label} {(verification.Expected ? "enabled" : "disabled")} — confirmed after reconnect"
+                    : actual.HasValue
+                        ? $"Reconnected, but the earbuds kept {verification.Label.ToLowerInvariant()} {(actual.Value ? "on" : "off")}"
+                        : $"Reconnected; the earbuds did not report {verification.Label.ToLowerInvariant()} state";
+                return;
+            }
+
             // On the first connection, or with a different model, keep the earbuds' settings instead of
             // overwriting them with the defaults.
             var shouldReapply = desiredProfile.AutoApplyEnabled && !isFirstConnection && !modelChanged;
             if (shouldReapply)
             {
                 SaveStatus = "Reapplying the saved profile to the earbuds…";
-                await ApplyProfileToDeviceAsync(desiredProfile);
+                await ApplyProfileToDeviceAsync(
+                    desiredProfile,
+                    allowRestartSettings: DateTimeOffset.UtcNow - _lastAutoAppliedRestartAt >= RestartAutoApplyCooldown);
+            }
+
+            if (_deviceClient is null)
+            {
+                return;
             }
 
             ApplyDeviceState(_deviceClient.State);
-            DiscoveryStatus = "QCY control channel connected and validated";
-            BatteryStatus = "Updates automatically while the control channel is connected";
-            Save();
-            SaveStatus = shouldReapply
-                ? "Profile confirmed by the earbuds"
-                : "Current earbud state loaded";
+            if (_deviceClient.State.IsConnected)
+            {
+                DiscoveryStatus = "QCY control channel connected and validated";
+                BatteryStatus = "Updates automatically while the control channel is connected";
+                Save();
+                SaveStatus = shouldReapply
+                    ? "Profile confirmed by the earbuds"
+                    : "Current earbud state loaded";
+            }
         }
         catch (Exception exception)
         {
-            await DisconnectCoreAsync(updateStatus: false);
+            await DisconnectCoreAsync(updateStatus: false, cancelReconnect: !isScheduledReconnect);
             ConnectionStatus = "Control disconnected";
             DiscoveryStatus = FriendlyError(exception);
             SaveStatus = "Your preferences remain saved on this PC";
@@ -433,7 +531,14 @@ public partial class MainPageViewModel : ObservableObject
     [RelayCommand]
     private async Task DisconnectDeviceAsync()
     {
-        await DisconnectCoreAsync(updateStatus: true);
+        await DisconnectCoreAsync(updateStatus: true, cancelReconnect: true);
+    }
+
+    [RelayCommand]
+    private void ClearProtocolLog()
+    {
+        _protocolLogEntries.Clear();
+        ProtocolLogText = "No Bluetooth frames recorded yet.";
     }
 
     [RelayCommand]
@@ -484,12 +589,19 @@ public partial class MainPageViewModel : ObservableObject
 
         if (!EqualizerPresetsSupported)
         {
-            SaveStatus = "Firmware 3.0.13 supports the custom curve but does not expose the legacy preset channel";
+            SaveStatus = "This firmware supports the custom curve but does not expose the legacy preset channel";
+            return;
+        }
+
+        if (string.IsNullOrEmpty(SelectedEqualizerPreset) ||
+            !_equalizerPresetIds.TryGetValue(SelectedEqualizerPreset, out var presetId))
+        {
+            SaveStatus = "Select a valid equalizer preset before applying";
             return;
         }
 
         await RunDeviceActionAsync(
-            client => client.SetEqualizerPresetAsync(_equalizerPresetIds[SelectedEqualizerPreset]),
+            client => client.SetEqualizerPresetAsync(presetId),
             "Preset confirmed by the earbuds");
     }
 
@@ -618,7 +730,8 @@ public partial class MainPageViewModel : ObservableObject
     public void Shutdown()
     {
         _batteryRefreshTimer?.Stop();
-        _ = DisconnectCoreAsync(updateStatus: false);
+        CancelPendingReconnect();
+        _ = DisconnectCoreAsync(updateStatus: false, cancelReconnect: true);
     }
 
     partial void OnSelectedNoiseModeChanged(string value)
@@ -652,6 +765,11 @@ public partial class MainPageViewModel : ObservableObject
 
     partial void OnSelectedEqualizerPresetChanged(string value)
     {
+        if (string.IsNullOrEmpty(value))
+        {
+            return;
+        }
+
         Save();
         if (value != "Custom" && EqualizerPresetsSupported &&
             _equalizerPresetIds.TryGetValue(value, out var preset))
@@ -706,21 +824,40 @@ public partial class MainPageViewModel : ObservableObject
         client => client.SetWearDetectionAsync(value),
         value ? "Wear detection enabled on the earbuds" : "Wear detection disabled on the earbuds");
 
-    partial void OnLdacEnabledChanged(bool value) => PersistAndRun(
-        client => client.SetLdacAsync(value),
-        IsN65Model
-            ? "LDAC sent; the earbuds restart and OpenQCY reconnects in a few seconds"
-            : "LDAC sent; the earbuds may restart the connection");
+    partial void OnLdacEnabledChanged(bool value)
+    {
+        if (CanSendToDevice && IsN65Model)
+        {
+            _pendingRestartVerification = ("LDAC", value);
+            _lastAutoAppliedRestartAt = DateTimeOffset.UtcNow;
+        }
+
+        PersistAndRun(
+            client => client.SetLdacAsync(value),
+            IsN65Model
+                ? "LDAC sent; the earbuds restart and OpenQCY will reconnect to verify"
+                : "LDAC sent; the earbuds may restart the connection");
+    }
 
     partial void OnMultipointEnabledChanged(bool value) => PersistAndRun(
         client => client.SetMultipointAsync(value),
         "Multipoint sent; the earbuds may restart the connection");
 
-    partial void OnGameModeEnabledChanged(bool value) => PersistAndRun(
-        client => client.SetGameModeAsync(value),
-        IsN65Model
-            ? "Game mode sent; the earbuds restart and OpenQCY reconnects in a few seconds"
-            : "Game mode confirmed by the earbuds");
+    partial void OnGameModeEnabledChanged(bool value)
+    {
+        OnPropertyChanged(nameof(TrayToolTipText));
+        if (CanSendToDevice && IsN65Model)
+        {
+            _pendingRestartVerification = ("Game mode", value);
+            _lastAutoAppliedRestartAt = DateTimeOffset.UtcNow;
+        }
+
+        PersistAndRun(
+            client => client.SetGameModeAsync(value),
+            IsN65Model
+                ? "Game mode sent; the earbuds restart and OpenQCY will reconnect to verify"
+                : "Game mode confirmed by the earbuds");
+    }
 
     partial void OnDynamicEqualizerEnabledChanged(bool value)
     {
@@ -773,6 +910,31 @@ public partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsN70Model));
         OnPropertyChanged(nameof(ModelLabel));
         OnPropertyChanged(nameof(ShowCancellationModes));
+        OnPropertyChanged(nameof(GameModeDescription));
+        OnPropertyChanged(nameof(TrayToolTipText));
+    }
+
+    partial void OnIsDeviceConnectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ConnectionIndicatorColor));
+        OnPropertyChanged(nameof(ConnectionInfoSeverity));
+        OnPropertyChanged(nameof(TrayToolTipText));
+    }
+
+    partial void OnIsBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsNotBusy));
+        OnPropertyChanged(nameof(ShowActivityBar));
+        OnPropertyChanged(nameof(ConnectionIndicatorColor));
+        OnPropertyChanged(nameof(ConnectionInfoSeverity));
+    }
+
+    partial void OnIsReconnectingChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowActivityBar));
+        OnPropertyChanged(nameof(ConnectionIndicatorColor));
+        OnPropertyChanged(nameof(ConnectionInfoSeverity));
+        OnPropertyChanged(nameof(TrayToolTipText));
     }
 
     partial void OnWindReductionEnabledChanged(bool value) => PersistAndRun(
@@ -850,7 +1012,7 @@ public partial class MainPageViewModel : ObservableObject
         client => client.SetAutoPowerOffAsync(ToAutoPowerOffMinutes(value)),
         "Automatic power off confirmed by the earbuds");
 
-    private async Task ApplyProfileToDeviceAsync(DeviceProfile profile)
+    private async Task ApplyProfileToDeviceAsync(DeviceProfile profile, bool allowRestartSettings = true)
     {
         var client = _deviceClient ?? throw new InvalidOperationException("The earbuds are not connected.");
         var state = client.State;
@@ -870,7 +1032,7 @@ public partial class MainPageViewModel : ObservableObject
 
         if (client.IsJieli)
         {
-            await ApplyN65ProfileAsync(client, profile);
+            await ApplyN65ProfileAsync(client, profile, allowRestartSettings);
             return;
         }
 
@@ -933,7 +1095,10 @@ public partial class MainPageViewModel : ObservableObject
         }
     }
 
-    private async Task ApplyN65ProfileAsync(QcyDeviceClient client, DeviceProfile profile)
+    private async Task ApplyN65ProfileAsync(
+        QcyDeviceClient client,
+        DeviceProfile profile,
+        bool allowRestartSettings)
     {
         var state = client.State;
         if (profile.SelectedEqualizerPreset == "Custom")
@@ -976,14 +1141,23 @@ public partial class MainPageViewModel : ObservableObject
             }
         }
 
-        // LDAC and game mode restart the N65 link, so only one of them is sent per connection.
-        // The other one is applied after the reconnection.
+        // LDAC and game mode restart the N65 link, so only one of them is sent per connection,
+        // guarded by a cooldown to prevent a reboot loop if the firmware rejects or reverts it.
+        if (!allowRestartSettings)
+        {
+            return;
+        }
+
         if (state.LdacEnabled.HasValue && state.LdacEnabled != profile.LdacEnabled)
         {
+            _pendingRestartVerification = ("LDAC", profile.LdacEnabled);
+            _lastAutoAppliedRestartAt = DateTimeOffset.UtcNow;
             await client.SetLdacAsync(profile.LdacEnabled);
         }
         else if (state.GameModeEnabled.HasValue && state.GameModeEnabled != profile.GameModeEnabled)
         {
+            _pendingRestartVerification = ("Game mode", profile.GameModeEnabled);
+            _lastAutoAppliedRestartAt = DateTimeOffset.UtcNow;
             await client.SetGameModeAsync(profile.GameModeEnabled);
         }
     }
@@ -1006,18 +1180,63 @@ public partial class MainPageViewModel : ObservableObject
         ApplyDeviceState(state);
         if (wasConnected && !state.IsConnected && state.ProtocolVariant == QcyProtocolVariant.Jieli)
         {
-            // LDAC and game mode restart the N65 link. Reconnect without waiting for the battery timer.
+            // LDAC and game mode restart the N65 link. Reconnect with retries without waiting for the battery timer.
             DiscoveryStatus = "The earbuds restarted the connection; reconnecting…";
-            _ = ReconnectAfterDelayAsync();
+            ScheduleReconnect();
         }
     }
 
-    private async Task ReconnectAfterDelayAsync()
+    private void ScheduleReconnect()
     {
-        await Task.Delay(TimeSpan.FromSeconds(6));
-        if (_deviceClient?.State.IsConnected != true)
+        CancelPendingReconnect(clearVerification: false);
+        IsReconnecting = true;
+        _reconnectCancellation = new CancellationTokenSource();
+        _ = ReconnectAfterDelayAsync(_reconnectCancellation.Token);
+    }
+
+    private void CancelPendingReconnect(bool clearVerification = true)
+    {
+        _reconnectCancellation?.Cancel();
+        _reconnectCancellation?.Dispose();
+        _reconnectCancellation = null;
+        IsReconnecting = false;
+        if (clearVerification)
         {
-            await DiscoverDevicesAsync();
+            _pendingRestartVerification = null;
+        }
+    }
+
+    private async Task ReconnectAfterDelayAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            for (var attempt = 0; attempt < ReconnectRetryDelays.Length; attempt++)
+            {
+                await Task.Delay(ReconnectRetryDelays[attempt], cancellationToken);
+                if (cancellationToken.IsCancellationRequested || _deviceClient?.State.IsConnected == true)
+                {
+                    return;
+                }
+
+                DiscoveryStatus = attempt == 0
+                    ? "The earbuds restarted the connection; reconnecting…"
+                    : $"Still waiting for the earbuds to finish restarting (attempt {attempt + 1}/{ReconnectRetryDelays.Length})…";
+                await DiscoverDevicesCoreAsync(isScheduledReconnect: true);
+                if (_deviceClient?.State.IsConnected == true)
+                {
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                IsReconnecting = false;
+            }
         }
     }
 
@@ -1435,7 +1654,7 @@ public partial class MainPageViewModel : ObservableObject
         Microsoft.UI.Dispatching.DispatcherQueueTimer sender,
         object args)
     {
-        if (IsBusy)
+        if (IsBusy || IsReconnecting)
         {
             return;
         }
@@ -1491,6 +1710,13 @@ public partial class MainPageViewModel : ObservableObject
         }
         catch (Exception exception)
         {
+            _pendingRestartVerification = null;
+            if (client.State.IsConnected)
+            {
+                ApplyDeviceState(client.State);
+                Save();
+            }
+
             SaveStatus = $"Not confirmed by the earbuds: {FriendlyError(exception)}";
         }
     }
@@ -1550,6 +1776,7 @@ public partial class MainPageViewModel : ObservableObject
                 ConnectionStatus = "Reading earbud settings and battery";
                 _deviceClient = await QcyDeviceClient.CreateAsync(_connection);
                 _deviceClient.StateChanged += DeviceClient_StateChanged;
+                _deviceClient.ProtocolTrace += DeviceClient_ProtocolTrace;
                 return candidate;
             }
             catch (OperationCanceledException)
@@ -1558,7 +1785,7 @@ public partial class MainPageViewModel : ObservableObject
             }
             catch
             {
-                await DisconnectCoreAsync(updateStatus: false);
+                await DisconnectCoreAsync(updateStatus: false, cancelReconnect: false);
             }
         }
 
@@ -1600,8 +1827,37 @@ public partial class MainPageViewModel : ObservableObject
         _knownOtherAddress = device.OtherAddress ?? _knownOtherAddress;
     }
 
-    private async Task DisconnectCoreAsync(bool updateStatus)
+    private void DeviceClient_ProtocolTrace(object? sender, string line)
     {
+        var entry = $"[{DateTime.Now:HH:mm:ss}] {line}";
+        void Append()
+        {
+            _protocolLogEntries.Add(entry);
+            if (_protocolLogEntries.Count > MaxProtocolLogEntries)
+            {
+                _protocolLogEntries.RemoveAt(0);
+            }
+
+            ProtocolLogText = string.Join(Environment.NewLine, _protocolLogEntries);
+        }
+
+        if (App.DispatcherQueue.HasThreadAccess)
+        {
+            Append();
+        }
+        else
+        {
+            App.DispatcherQueue.TryEnqueue(Append);
+        }
+    }
+
+    private async Task DisconnectCoreAsync(bool updateStatus, bool cancelReconnect = false)
+    {
+        if (cancelReconnect)
+        {
+            CancelPendingReconnect();
+        }
+
         _promptVolumeDebounce?.Cancel();
         _channelBalanceDebounce?.Cancel();
         _customEqualizerDebounce?.Cancel();
@@ -1610,6 +1866,7 @@ public partial class MainPageViewModel : ObservableObject
         if (_deviceClient is not null)
         {
             _deviceClient.StateChanged -= DeviceClient_StateChanged;
+            _deviceClient.ProtocolTrace -= DeviceClient_ProtocolTrace;
             await _deviceClient.DisposeAsync();
         }
         else if (_connection is not null)
@@ -1765,12 +2022,14 @@ public partial class MainPageViewModel : ObservableObject
             LeftBatteryDisplay = $"{LeftBattery:F0}%*";
             RightBatteryDisplay = $"{RightBattery:F0}%*";
             CaseBatteryDisplay = "—";
+            OnPropertyChanged(nameof(TrayToolTipText));
             return;
         }
 
         LeftBatteryDisplay = IsDeviceConnected || LeftBattery > 0 ? $"{LeftBattery:F0}%" : "—";
         RightBatteryDisplay = IsDeviceConnected || RightBattery > 0 ? $"{RightBattery:F0}%" : "—";
         CaseBatteryDisplay = IsDeviceConnected || CaseBattery > 0 ? $"{CaseBattery:F0}%" : "—";
+        OnPropertyChanged(nameof(TrayToolTipText));
     }
 
     private bool HasBatteryReading => LeftBattery > 0 || RightBattery > 0 || CaseBattery > 0;

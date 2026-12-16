@@ -42,14 +42,17 @@ public sealed class WindowsBluetoothTransport : IBluetoothTransport
         CancellationToken cancellationToken = default)
     {
         var devices = new List<BluetoothDeviceInfo>();
-        var knownServices = new List<DeviceInformation>();
-        foreach (var serviceUuid in new[] { QcyUuids.MainService, QcyUuids.JieliService })
+        var knownServices = new List<(DeviceInformation Info, Guid ServiceUuid)>();
+        foreach (var serviceUuid in new[] { QcyUuids.JieliService, QcyUuids.MainService })
         {
             var serviceSelector = GattDeviceService.GetDeviceSelectorFromUuid(serviceUuid);
-            knownServices.AddRange(await DeviceInformation.FindAllAsync(serviceSelector));
+            foreach (var serviceInfo in await DeviceInformation.FindAllAsync(serviceSelector))
+            {
+                knownServices.Add((serviceInfo, serviceUuid));
+            }
         }
 
-        foreach (var knownService in knownServices)
+        foreach (var (knownService, serviceUuid) in knownServices)
         {
             cancellationToken.ThrowIfCancellationRequested();
             GattDeviceService? service = null;
@@ -65,6 +68,7 @@ public sealed class WindowsBluetoothTransport : IBluetoothTransport
                 var device = await CreateKnownDeviceAsync(
                     service.Session.DeviceId.Id,
                     knownService.Name,
+                    preferN65: serviceUuid == QcyUuids.JieliService,
                     cancellationToken);
                 if (device is not null)
                 {
@@ -90,6 +94,7 @@ public sealed class WindowsBluetoothTransport : IBluetoothTransport
                 var device = await CreateKnownDeviceAsync(
                     pairedDevice.Id,
                     pairedDevice.Name,
+                    preferN65: false,
                     cancellationToken);
                 if (device is not null)
                 {
@@ -188,22 +193,36 @@ public sealed class WindowsBluetoothTransport : IBluetoothTransport
             .ToArray();
     }
 
+    public static ulong[] GetCandidateAddresses(BluetoothDeviceInfo device)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+
+        // On the N65, the advertised ControlAddress is the classic BR/EDR address and cannot be
+        // opened over BLE GATT on Windows; the advertisement's own BluetoothAddress hosts A002.
+        var ordered = QcyUuids.IsN65(device.VendorId)
+            ? new ulong?[] { device.BluetoothAddress, device.ControlAddress, device.OtherAddress }
+            : new ulong?[] { device.ControlAddress, device.BluetoothAddress, device.OtherAddress };
+
+        return ordered
+            .Where(address => address is > 0)
+            .Select(address => address!.Value)
+            .Distinct()
+            .ToArray();
+    }
+
+    public static Guid[] GetCandidateServiceUuids(ushort vendorId) =>
+        QcyUuids.IsN65(vendorId)
+            ? [QcyUuids.JieliService, QcyUuids.MainService]
+            : [QcyUuids.MainService, QcyUuids.JieliService];
+
     public async Task<IBluetoothDeviceConnection> ConnectAsync(
         BluetoothDeviceInfo device,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(device);
 
-        var candidates = new ulong?[]
-            {
-                device.ControlAddress,
-                device.BluetoothAddress,
-                device.OtherAddress,
-            }
-            .Where(address => address.HasValue)
-            .Select(address => address!.Value)
-            .Distinct()
-            .ToArray();
+        var candidates = GetCandidateAddresses(device);
+        var serviceUuids = GetCandidateServiceUuids(device.VendorId);
 
         var diagnostics = new List<string>();
         foreach (var address in candidates)
@@ -220,23 +239,28 @@ public sealed class WindowsBluetoothTransport : IBluetoothTransport
                     continue;
                 }
 
-                var services = await bluetoothDevice.GetGattServicesForUuidAsync(
-                    QcyUuids.MainService,
-                    BluetoothCacheMode.Uncached);
-                cancellationToken.ThrowIfCancellationRequested();
-
-                if (services.Status == GattCommunicationStatus.Success && services.Services.Count == 0)
+                GattDeviceServicesResult? services = null;
+                foreach (var serviceUuid in serviceUuids)
                 {
-                    // The MeloBuds N65 exposes the QCY protocol on service A002 instead.
                     services = await bluetoothDevice.GetGattServicesForUuidAsync(
-                        QcyUuids.JieliService,
+                        serviceUuid,
                         BluetoothCacheMode.Uncached);
                     cancellationToken.ThrowIfCancellationRequested();
+
+                    if (services.Status == GattCommunicationStatus.Success && services.Services.Count > 0)
+                    {
+                        break;
+                    }
+
+                    if (services.Status != GattCommunicationStatus.Success)
+                    {
+                        break;
+                    }
                 }
 
-                if (services.Status != GattCommunicationStatus.Success || services.Services.Count == 0)
+                if (services is null || services.Status != GattCommunicationStatus.Success || services.Services.Count == 0)
                 {
-                    diagnostics.Add($"{QcyAdvertisement.FormatAddress(address)}: A001/A002 service not found ({services.Status})");
+                    diagnostics.Add($"{QcyAdvertisement.FormatAddress(address)}: A001/A002 service not found ({services?.Status})");
                     bluetoothDevice.Dispose();
                     bluetoothDevice = null;
                     continue;
@@ -284,6 +308,7 @@ public sealed class WindowsBluetoothTransport : IBluetoothTransport
     private static async Task<BluetoothDeviceInfo?> CreateKnownDeviceAsync(
         string deviceId,
         string? fallbackName,
+        bool preferN65,
         CancellationToken cancellationToken)
     {
         using var bluetoothDevice = await BluetoothLEDevice.FromIdAsync(deviceId);
@@ -294,9 +319,9 @@ public sealed class WindowsBluetoothTransport : IBluetoothTransport
         }
 
         var name = string.IsNullOrWhiteSpace(bluetoothDevice.Name)
-            ? fallbackName ?? "QCY MeloBuds"
+            ? fallbackName ?? (preferN65 ? "QCY MeloBuds N65" : "QCY MeloBuds")
             : bluetoothDevice.Name;
-        var vendorId = name.Contains("N65", StringComparison.OrdinalIgnoreCase)
+        var vendorId = preferN65 || name.Contains("N65", StringComparison.OrdinalIgnoreCase)
             ? QcyUuids.N65VendorId
             : QcyUuids.N70BlackVendorId;
         return new BluetoothDeviceInfo(

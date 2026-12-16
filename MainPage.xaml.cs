@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using OpenQCY_Desktop.ViewModels;
+using Windows.ApplicationModel.DataTransfer;
 
 namespace OpenQCY_Desktop;
 
@@ -142,6 +143,14 @@ public sealed partial class MainPage : Page
     private void GestureSheetBack_Click(object sender, RoutedEventArgs e) => CloseGestureSheet();
 
     private void GestureSheetBackdrop_Tapped(object sender, TappedRoutedEventArgs e) => CloseGestureSheet();
+
+    private void CopyProtocolLog_Click(object sender, RoutedEventArgs e)
+    {
+        var package = new DataPackage();
+        package.SetText(ViewModel.ProtocolLogText);
+        Clipboard.SetContent(package);
+        ViewModel.SaveStatus = "Protocol log copied to clipboard";
+    }
 
     private void SectionButton_Click(object sender, RoutedEventArgs e)
     {

@@ -1,21 +1,23 @@
-# OpenQCY Desktop
+# OpenQCY Desktop (MeloBuds N70 & N65)
 
-[![build](https://github.com/GiorgioRafael/OpenQCY-Desktop/actions/workflows/build.yml/badge.svg)](https://github.com/GiorgioRafael/OpenQCY-Desktop/actions/workflows/build.yml)
-[![release](https://img.shields.io/github/v/release/GiorgioRafael/OpenQCY-Desktop?display_name=tag&sort=semver)](https://github.com/GiorgioRafael/OpenQCY-Desktop/releases/latest)
-[![licença](https://img.shields.io/github/license/GiorgioRafael/OpenQCY-Desktop)](LICENSE)
+[![build](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/actions/workflows/build.yml/badge.svg)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/LeoMartlns/OpenQCY-Desktop-n65?display_name=tag&sort=semver)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest)
+[![licença](https://img.shields.io/github/license/LeoMartlns/OpenQCY-Desktop-n65)](LICENSE)
 
 ## Download
 
-[![Baixar para Windows](https://img.shields.io/badge/Baixar-Windows_11_x64-25c98b?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/GiorgioRafael/OpenQCY-Desktop/releases/latest/download/OpenQCY-Desktop-Setup.exe)
+[![Baixar para Windows](https://img.shields.io/badge/Baixar-Windows_11_x64-25c98b?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-Setup.exe)
 
 Baixe e execute `OpenQCY-Desktop-Setup.exe`. O instalador é autocontido, instala somente para o usuário atual e não exige o runtime do .NET nem acesso de administrador.
 
-[ZIP portátil](https://github.com/GiorgioRafael/OpenQCY-Desktop/releases/latest/download/OpenQCY-Desktop-win-x64.zip) · [Todas as versões](https://github.com/GiorgioRafael/OpenQCY-Desktop/releases)
+[ZIP portátil](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-win-x64.zip) · [Todas as versões](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases)
 
 > [!NOTE]
 > As compilações comunitárias ainda não são assinadas. O Windows pode exibir "Editor desconhecido" ou um aviso do Microsoft Defender SmartScreen. Confira o download com o arquivo `SHA256SUMS.txt` da versão.
 
-OpenQCY Desktop é um controlador open source para fones QCY no Windows. O primeiro modelo suportado é o **QCY MeloBuds N70 (HT18)**.
+OpenQCY Desktop é um controlador open source para fones QCY no Windows, com suporte ao **QCY MeloBuds N70 (HT18)** e **QCY MeloBuds N65**.
+
+Baseado em [GiorgioRafael/OpenQCY-Desktop](https://github.com/GiorgioRafael/OpenQCY-Desktop) e na implementação do protocolo Jieli do N65 por [MatheusFerreiraS](https://github.com/MatheusFerreiraS/OpenQCY-Desktop-n65) ([PR #6](https://github.com/GiorgioRafael/OpenQCY-Desktop/pull/6)), com correções adicionais de estabilidade para reinício do link BLE no Modo de Jogo / LDAC, descoberta mais rápida para o N65, tooltip dinâmico na bandeja e log de diagnóstico de protocolo integrado.
 
 > [!IMPORTANT]
 > Este é um projeto comunitário independente, sem afiliação, endosso ou suporte da QCY ou da Dongguan Hele Electronics Co., Ltd. QCY e MeloBuds são marcas de seus respectivos proprietários.

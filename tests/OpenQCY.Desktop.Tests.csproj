@@ -15,6 +15,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Bluetooth\OpenQCY.Bluetooth.csproj" />
+    <ProjectReference Include="..\Device\OpenQCY.Device.csproj" />
     <ProjectReference Include="..\Protocol\OpenQCY.Protocol.csproj" />
   </ItemGroup>
 
