@@ -7,9 +7,9 @@ Status: **hardware validated for the Windows control path**.
 | Field | Result |
 | --- | --- |
 | Product | QCY MeloBuds N65 |
-| Advertised vendor ID | `32894` (`0x807E`) |
+| Advertised vendor IDs | `32894` (`0x807E`), `32891` (`0x807B`) |
 | QCY company ID | `0x521C` |
-| Firmware | `2.0.13` (opcode `30` returns `02 00 0D`) |
+| Validated firmware | `2.0.13` (`02 00 0D`), `2.0.11` (`02 00 0B`) |
 | Chipset | Jieli (Bluetooth PnP vendor `0x05D6`) |
 | Windows service | `0000A002-0000-1000-8000-00805F9B34FB` |
 | Command / notification | `00000001` (write without response) / `00000002` (notify) |

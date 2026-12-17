@@ -18,19 +18,20 @@ public static class QcyUuids
     public const ushort N70BlackVendorId = 23872;
     public const ushort N70AlternateVendorId = 23877;
     public const ushort N65VendorId = 32894;
+    public const ushort N65AlternateVendorId = 32891;
 
     public static bool IsN70(ushort vendorId) =>
         vendorId is N70BlackVendorId or N70AlternateVendorId;
 
     public static bool IsN65(ushort vendorId) =>
-        vendorId == N65VendorId;
+        vendorId is N65VendorId or N65AlternateVendorId;
 
     public static bool IsSupported(ushort vendorId) =>
         IsN70(vendorId) || IsN65(vendorId);
 
     public static string ModelName(ushort vendorId) => vendorId switch
     {
-        N65VendorId => "QCY MeloBuds N65",
+        N65VendorId or N65AlternateVendorId => "QCY MeloBuds N65",
         N70BlackVendorId or N70AlternateVendorId => "QCY MeloBuds N70",
         _ => $"QCY device ({vendorId})",
     };

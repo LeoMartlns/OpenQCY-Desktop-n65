@@ -234,5 +234,10 @@ public sealed class QcyN65Tests
         Assert.IsTrue(QcyUuids.IsN65(0x807E));
         Assert.IsFalse(QcyUuids.IsN70(32894));
         Assert.AreEqual("QCY MeloBuds N65", QcyUuids.ModelName(32894));
+
+        Assert.IsTrue(QcyUuids.IsSupported(32891));
+        Assert.IsTrue(QcyUuids.IsN65(0x807B));
+        Assert.IsFalse(QcyUuids.IsN70(32891));
+        Assert.AreEqual("QCY MeloBuds N65", QcyUuids.ModelName(32891));
     }
 }
