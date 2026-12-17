@@ -17,6 +17,24 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        UnhandledException += App_UnhandledException;
+    }
+
+    private static void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
+    {
+        try
+        {
+            var logDirectory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "OpenQCY Desktop");
+            Directory.CreateDirectory(logDirectory);
+            File.WriteAllText(
+                Path.Combine(logDirectory, "last-error.log"),
+                $"[{DateTime.Now:O}] {e.Message}{Environment.NewLine}{e.Exception}");
+        }
+        catch
+        {
+        }
     }
 
     protected override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)

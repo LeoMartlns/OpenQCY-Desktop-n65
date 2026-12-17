@@ -4,7 +4,7 @@
 #define AppUrl "https://github.com/LeoMartlns/OpenQCY-Desktop-n65"
 
 #ifndef AppVersion
-  #define AppVersion "0.3.1"
+  #define AppVersion "0.3.2"
 #endif
 
 #ifndef SourceDir

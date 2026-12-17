@@ -27,7 +27,7 @@ public sealed partial class MainWindow : Window
         AppWindow.Closing += AppWindow_Closing;
 
         RootFrame.Navigate(typeof(MainPage));
-        TrayIcon.ForceCreate(enablesEfficiencyMode: false);
+        InitializeTrayIcon();
 
 #if DEBUG
         if (Environment.GetCommandLineArgs().Contains("--show-tray-preview", StringComparer.OrdinalIgnoreCase))
@@ -57,7 +57,35 @@ public sealed partial class MainWindow : Window
     public void DisposeTrayIcon()
     {
         _trayFlyoutWindow?.CloseForExit();
-        TrayIcon.Dispose();
+        try
+        {
+            TrayIcon.Dispose();
+        }
+        catch
+        {
+        }
+    }
+
+    private void InitializeTrayIcon()
+    {
+        try
+        {
+            TrayIcon.ForceCreate(enablesEfficiencyMode: false);
+        }
+        catch (InvalidOperationException)
+        {
+            // If a previous instance was terminated forcefully (e.g., Task Manager or an update),
+            // Windows Explorer can retain the orphaned tray icon GUID until hovered. Retry with a
+            // fresh GUID so the app still launches cleanly.
+            try
+            {
+                TrayIcon.Id = Guid.NewGuid();
+                TrayIcon.ForceCreate(enablesEfficiencyMode: false);
+            }
+            catch
+            {
+            }
+        }
     }
 
     public void HideTrayFlyout()
