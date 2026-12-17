@@ -17,7 +17,7 @@ Baixe e execute `OpenQCY-Desktop-Setup.exe`. O instalador é autocontido, instal
 
 OpenQCY Desktop é um controlador open source para fones QCY no Windows, com suporte ao **QCY MeloBuds N70 (HT18)** e **QCY MeloBuds N65**.
 
-Baseado em [GiorgioRafael/OpenQCY-Desktop](https://github.com/GiorgioRafael/OpenQCY-Desktop) e na implementação do protocolo Jieli do N65 por [MatheusFerreiraS](https://github.com/MatheusFerreiraS/OpenQCY-Desktop-n65) ([PR #6](https://github.com/GiorgioRafael/OpenQCY-Desktop/pull/6)), com correções adicionais de estabilidade para reinício do link BLE no Modo de Jogo / LDAC, descoberta mais rápida para o N65, tooltip dinâmico na bandeja e log de diagnóstico de protocolo integrado.
+Baseado em [GiorgioRafael/OpenQCY-Desktop](https://github.com/GiorgioRafael/OpenQCY-Desktop) e na implementação do protocolo Jieli do N65 por [MatheusFerreiraS](https://github.com/MatheusFerreiraS/OpenQCY-Desktop-n65) ([PR #6](https://github.com/GiorgioRafael/OpenQCY-Desktop/pull/6)), com suporte adicional ao Vendor ID `32891` (`0x807B`) do N65, interface em Português (Brasil) e Inglês com troca ao vivo, correções de estabilidade para reinício do link BLE no Modo de Jogo / LDAC, descoberta mais rápida para o N65, tooltip dinâmico na bandeja e log de diagnóstico de protocolo integrado.
 
 > [!IMPORTANT]
 > Este é um projeto comunitário independente, sem afiliação, endosso ou suporte da QCY ou da Dongguan Hele Electronics Co., Ltd. QCY e MeloBuds são marcas de seus respectivos proprietários.

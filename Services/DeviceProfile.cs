@@ -3,6 +3,7 @@ namespace OpenQCY_Desktop.Services;
 public sealed class DeviceProfile
 {
     public int ProfileVersion { get; set; } = 4;
+    public string Language { get; set; } = "auto";
     public ulong? KnownBluetoothAddress { get; set; }
     public ulong? KnownControlAddress { get; set; }
     public ulong? KnownOtherAddress { get; set; }

@@ -6,25 +6,33 @@ namespace OpenQCY_Desktop.ViewModels;
 public partial class EqualizerBandViewModel : ObservableObject
 {
     // Index = filter type sent to the N65. Type 05 only appears in the factory presets.
-    private static readonly string[] FilterTypeNames =
+    private static readonly string[] CanonicalFilterTypeNames =
         ["High-pass", "Low-pass", "Peak", "High shelf", "Low shelf", "Factory shelf"];
 
-    public static IReadOnlyList<string> FilterTypes => FilterTypeNames;
+    private readonly UiStrings _text;
+    private bool _isRefreshingLanguage;
+    private byte _filterTypeIndex;
 
-    public EqualizerBandViewModel(int number, QcyEqualizerBand band)
+    public EqualizerBandViewModel(int number, QcyEqualizerBand band, UiStrings text)
     {
+        _text = text;
         Number = number;
         Frequency = band.Frequency;
         Gain = band.Gain;
         Q = band.Q;
-        FilterType = FilterTypes[Math.Min(band.Type, (byte)(FilterTypes.Count - 1))];
+        _filterTypeIndex = Math.Min(band.Type, (byte)(CanonicalFilterTypeNames.Length - 1));
+        FilterTypes = BuildFilterTypes();
+        FilterType = FilterTypes[_filterTypeIndex];
     }
 
     public event EventHandler? Changed;
 
     public int Number { get; }
 
-    public string Title => $"Band {Number}";
+    public string Title => _text.BandTitle(Number);
+
+    [ObservableProperty]
+    public partial IReadOnlyList<string> FilterTypes { get; set; }
 
     [ObservableProperty]
     public partial double Frequency { get; set; }
@@ -40,11 +48,26 @@ public partial class EqualizerBandViewModel : ObservableObject
 
     public string GainDisplay => $"{Gain:+0.0;-0.0;0.0} dB";
 
+    public void RefreshLanguage()
+    {
+        _isRefreshingLanguage = true;
+        try
+        {
+            OnPropertyChanged(nameof(Title));
+            FilterTypes = BuildFilterTypes();
+            FilterType = FilterTypes[_filterTypeIndex];
+        }
+        finally
+        {
+            _isRefreshingLanguage = false;
+        }
+    }
+
     public QcyEqualizerBand ToBand() => QcyN65Equalizer.Clamp(new QcyEqualizerBand(
         (ushort)Math.Clamp(Math.Round(Frequency), 0, ushort.MaxValue),
         Gain,
         Q,
-        (byte)Math.Max(0, Array.IndexOf(FilterTypeNames, FilterType))));
+        _filterTypeIndex));
 
     partial void OnFrequencyChanged(double oldValue, double newValue)
     {
@@ -55,13 +78,19 @@ public partial class EqualizerBandViewModel : ObservableObject
             return;
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
+        if (!_isRefreshingLanguage)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     partial void OnGainChanged(double value)
     {
         OnPropertyChanged(nameof(GainDisplay));
-        Changed?.Invoke(this, EventArgs.Empty);
+        if (!_isRefreshingLanguage)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     partial void OnQChanged(double oldValue, double newValue)
@@ -72,8 +101,31 @@ public partial class EqualizerBandViewModel : ObservableObject
             return;
         }
 
+        if (!_isRefreshingLanguage)
+        {
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    partial void OnFilterTypeChanged(string value)
+    {
+        if (_isRefreshingLanguage || string.IsNullOrEmpty(value))
+        {
+            return;
+        }
+
+        for (var index = 0; index < FilterTypes.Count; index++)
+        {
+            if (FilterTypes[index] == value)
+            {
+                _filterTypeIndex = (byte)index;
+                break;
+            }
+        }
+
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    partial void OnFilterTypeChanged(string value) => Changed?.Invoke(this, EventArgs.Empty);
+    private string[] BuildFilterTypes() =>
+        CanonicalFilterTypeNames.Select(_text.FilterTypeLabel).ToArray();
 }

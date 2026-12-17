@@ -67,5 +67,19 @@ public sealed class ProfileStoreMigrationTests
         Assert.IsNotNull(restored);
         Assert.IsEmpty(restored.N65EqualizerCurves);
         Assert.IsEmpty(restored.N65CustomBands);
+        Assert.AreEqual(AppLanguage.Auto, restored.Language);
+    }
+
+    [TestMethod]
+    public void AppLanguageResolvesAutoAndExplicitPreferences()
+    {
+        var ptBr = new System.Globalization.CultureInfo("pt-BR");
+        var enUs = new System.Globalization.CultureInfo("en-US");
+
+        Assert.IsTrue(AppLanguage.IsPortuguese(AppLanguage.Auto, ptBr));
+        Assert.IsFalse(AppLanguage.IsPortuguese(AppLanguage.Auto, enUs));
+        Assert.IsTrue(AppLanguage.IsPortuguese(AppLanguage.Portuguese, enUs));
+        Assert.IsFalse(AppLanguage.IsPortuguese(AppLanguage.English, ptBr));
+        Assert.AreEqual(AppLanguage.Auto, AppLanguage.NormalizePreference("unknown"));
     }
 }

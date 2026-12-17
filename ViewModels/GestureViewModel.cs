@@ -4,7 +4,7 @@ namespace OpenQCY_Desktop.ViewModels;
 
 public partial class GestureViewModel : ObservableObject
 {
-    // Function ids captured from the official app (N65 firmware 2.0.13).
+    // Function ids captured from the official app (N65 firmware 2.0.13 / 2.0.11).
     private static readonly (string Name, byte Id)[] ActionIds =
     [
         ("No action", 0x00),
@@ -17,8 +17,11 @@ public partial class GestureViewModel : ObservableObject
         ("Noise control", 0x0B),
     ];
 
-    public GestureViewModel(string title, bool isLeft, byte gesture, byte factoryFunction)
+    private readonly UiStrings _text;
+
+    public GestureViewModel(string title, bool isLeft, byte gesture, byte factoryFunction, UiStrings text)
     {
+        _text = text;
         Title = title;
         IsLeft = isLeft;
         Gesture = gesture;
@@ -31,12 +34,16 @@ public partial class GestureViewModel : ObservableObject
 
     public string Title { get; }
 
+    public string TitleDisplay => _text.GestureTitleLabel(Title);
+
     public bool IsLeft { get; }
 
-    // Also the key in the saved profile.
+    // Canonical key stored in the saved profile.
     public string Name => $"{Title} · {(IsLeft ? "left" : "right")}";
 
-    public string ActionDisplay => Action ?? "Unknown";
+    public string DisplayName => _text.FormatGestureDisplayName(Title, IsLeft);
+
+    public string ActionDisplay => Action is null ? _text.UnknownLabel : _text.TouchActionLabel(Action);
 
     public byte Gesture { get; }
 
@@ -46,6 +53,13 @@ public partial class GestureViewModel : ObservableObject
     public partial string? Action { get; set; }
 
     public byte? Function => ToFunction(Action);
+
+    public void RefreshLanguage()
+    {
+        OnPropertyChanged(nameof(TitleDisplay));
+        OnPropertyChanged(nameof(DisplayName));
+        OnPropertyChanged(nameof(ActionDisplay));
+    }
 
     public static string? FromFunction(byte function) =>
         ActionIds.FirstOrDefault(action => action.Id == function).Name;

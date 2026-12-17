@@ -34,20 +34,21 @@ public sealed partial class MainPage : Page
         }
 
         _sheetGesture = gesture;
-        GestureSheetTitle.Text = $"{gesture.Title} · {(gesture.IsLeft ? "left" : "right")} earbud";
+        GestureSheetTitle.Text = gesture.DisplayName;
         GestureSheetOptions.Children.Clear();
         var accent = (Brush)Application.Current.Resources["OpenQCYAccentBrush"];
         var stroke = (Brush)Application.Current.Resources["OpenQCYStrokeBrush"];
         foreach (var action in GestureViewModel.Actions)
         {
             var isSelected = action == gesture.Action;
+            var actionLabel = ViewModel.Text.TouchActionLabel(action);
             if (GestureSheetOptions.Children.Count > 0)
             {
                 GestureSheetOptions.Children.Add(new Border { Height = 1, Margin = new Thickness(14, 0, 14, 0), Background = stroke });
             }
 
             var row = new Grid();
-            var label = new TextBlock { Text = action, FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = actionLabel, FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
             row.Children.Add(label);
             if (isSelected)
             {
@@ -72,7 +73,7 @@ public sealed partial class MainPage : Page
                 BorderThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(14),
             };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(option, action);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(option, actionLabel);
             option.Click += (_, _) =>
             {
                 gesture.Action = action;
@@ -149,7 +150,9 @@ public sealed partial class MainPage : Page
         var package = new DataPackage();
         package.SetText(ViewModel.ProtocolLogText);
         Clipboard.SetContent(package);
-        ViewModel.SaveStatus = "Protocol log copied to clipboard";
+        ViewModel.SaveStatus = ViewModel.Text.IsPortuguese
+            ? "Log de protocolo copiado para a área de transferência"
+            : "Protocol log copied to clipboard";
     }
 
     private void SectionButton_Click(object sender, RoutedEventArgs e)
