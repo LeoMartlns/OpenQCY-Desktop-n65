@@ -142,7 +142,7 @@ Architecture: ${ARCH}
 Installed-Size: ${INSTALLED_SIZE}
 Maintainer: OpenQCY Community <https://github.com/LeoMartlns/OpenQCY-Desktop-n65>
 Homepage: https://github.com/LeoMartlns/OpenQCY-Desktop-n65
-Depends: bluez, libfontconfig1, libice6, libsm6, libx11-6, libx11-xcb1, libxrandr2, libxi6, libxcursor1, libstdc++6, zlib1g, libicu76 | libicu74 | libicu72 | libicu70 | libicu67 | libicu66
+Depends: bluez, libfontconfig1, libice6, libsm6, libx11-6, libx11-xcb1, libxrandr2, libxi6, libxcursor1, libstdc++6, zlib1g
 Recommends: libayatana-appindicator3-1 | libappindicator3-1
 Description: Open-source desktop controller for QCY MeloBuds earbuds
  OpenQCY Desktop lets you control QCY MeloBuds N70 and QCY MeloBuds N65
