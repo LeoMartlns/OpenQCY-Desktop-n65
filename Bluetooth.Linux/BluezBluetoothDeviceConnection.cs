@@ -15,7 +15,7 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
         GattCharacteristicInfo Info,
         bool CanWriteWithoutResponse);
 
-    private readonly DBusConnection _connection;
+    private readonly Connection _connection;
     private readonly string _devicePath;
     private readonly Dictionary<Guid, CharacteristicEntry> _characteristics;
     private readonly Dictionary<Guid, IDisposable> _characteristicWatches = [];
@@ -25,7 +25,7 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
     private int _disposed;
 
     private BluezBluetoothDeviceConnection(
-        DBusConnection connection,
+        Connection connection,
         string devicePath,
         string name,
         ulong bluetoothAddress,
@@ -53,7 +53,7 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
     public event EventHandler<GattValueChangedEventArgs>? ValueChanged;
 
     public static async Task<BluezBluetoothDeviceConnection> CreateAsync(
-        DBusConnection connection,
+        Connection connection,
         string devicePath,
         string name,
         ulong bluetoothAddress,
@@ -130,11 +130,11 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
         var watch = await _connection.AddMatchAsync(
             rule,
             static (Message message, object? _) => ReadPropertiesChanged(message),
-            (Notification<(string InterfaceName, Dictionary<string, VariantValue> Changed)> notification) =>
+            (Exception? exception, (string InterfaceName, Dictionary<string, VariantValue> Changed) value, object? _, object? _) =>
             {
-                if (notification.HasValue &&
-                    notification.Value.InterfaceName == GattCharacteristicInterface &&
-                    notification.Value.Changed.TryGetValue("Value", out var val) &&
+                if (exception is null &&
+                    value.InterfaceName == GattCharacteristicInterface &&
+                    value.Changed.TryGetValue("Value", out var val) &&
                     val.Type == VariantValueType.Array &&
                     val.ItemType == VariantValueType.Byte)
                 {
@@ -142,8 +142,10 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
                     ValueChanged?.Invoke(this, new GattValueChangedEventArgs(characteristicUuid, bytes));
                 }
             },
-            emitOnCapturedContext: false,
-            flags: ObserverFlags.None).AsTask().WaitAsync(cancellationToken);
+            ObserverFlags.None,
+            null,
+            null,
+            false).AsTask().WaitAsync(cancellationToken);
 
         try
         {
@@ -152,7 +154,7 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
             {
                 await _connection.CallMethodAsync(startMessage).WaitAsync(cancellationToken);
             }
-            catch (DBusErrorReplyException exception) when (
+            catch (DBusException exception) when (
                 exception.Message.Contains("Already notifying", StringComparison.OrdinalIgnoreCase) ||
                 exception.ErrorName.Contains("InProgress", StringComparison.OrdinalIgnoreCase))
             {
@@ -215,7 +217,7 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
         // Deliberately do not call Device1.Disconnect() so active A2DP audio streams are never interrupted.
     }
 
-    private static MessageBuffer BuildReadMessage(DBusConnection connection, string path)
+    private static MessageBuffer BuildReadMessage(Connection connection, string path)
     {
         using var writer = connection.GetMessageWriter();
         writer.WriteMethodCallHeader(
@@ -230,7 +232,7 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
     }
 
     private static MessageBuffer BuildWriteMessage(
-        DBusConnection connection,
+        Connection connection,
         string path,
         ReadOnlySpan<byte> value,
         bool writeWithoutResponse)
@@ -253,7 +255,7 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
     }
 
     private static MessageBuffer BuildSimpleCall(
-        DBusConnection connection,
+        Connection connection,
         string path,
         string @interface,
         string member)
@@ -283,11 +285,11 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
         _deviceWatch = await _connection.AddMatchAsync(
             rule,
             static (Message message, object? _) => ReadPropertiesChanged(message),
-            (Notification<(string InterfaceName, Dictionary<string, VariantValue> Changed)> notification) =>
+            (Exception? exception, (string InterfaceName, Dictionary<string, VariantValue> Changed) value, object? _, object? _) =>
             {
-                if (notification.HasValue &&
-                    notification.Value.InterfaceName == DeviceInterface &&
-                    notification.Value.Changed.TryGetValue("Connected", out var connectedVal) &&
+                if (exception is null &&
+                    value.InterfaceName == DeviceInterface &&
+                    value.Changed.TryGetValue("Connected", out var connectedVal) &&
                     connectedVal.Type == VariantValueType.Bool &&
                     !connectedVal.GetBool())
                 {
@@ -299,8 +301,10 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
                     }
                 }
             },
-            emitOnCapturedContext: false,
-            flags: ObserverFlags.None).AsTask().WaitAsync(cancellationToken);
+            ObserverFlags.None,
+            null,
+            null,
+            false).AsTask().WaitAsync(cancellationToken);
     }
 
     private CharacteristicEntry GetCharacteristic(Guid uuid)

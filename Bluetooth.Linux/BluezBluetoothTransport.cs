@@ -17,7 +17,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
     private const string GattCharacteristicInterface = "org.bluez.GattCharacteristic1";
 
     private readonly SemaphoreSlim _connectionLock = new(1, 1);
-    private DBusConnection? _connection;
+    private Connection? _connection;
 
     public async Task<BluetoothBatteryInfo?> FindWindowsBatteryAsync(
         CancellationToken cancellationToken = default)
@@ -236,7 +236,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         return ValueTask.CompletedTask;
     }
 
-    private async Task<DBusConnection> GetConnectionAsync(CancellationToken cancellationToken)
+    private async Task<Connection> GetConnectionAsync(CancellationToken cancellationToken)
     {
         if (_connection is not null)
         {
@@ -251,9 +251,9 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
                 return _connection;
             }
 
-            var address = DBusAddress.System
+            var address = Address.System
                 ?? throw new InvalidOperationException("Linux system D-Bus address is unavailable.");
-            var connection = new DBusConnection(address);
+            var connection = new Connection(address);
             await connection.ConnectAsync().AsTask().WaitAsync(cancellationToken);
             _connection = connection;
             return connection;
@@ -307,7 +307,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
     }
 
     private static async Task ConnectDeviceAsync(
-        DBusConnection connection,
+        Connection connection,
         string devicePath,
         CancellationToken cancellationToken)
     {
@@ -317,14 +317,14 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
             await connection.CallMethodAsync(message)
                 .WaitAsync(TimeSpan.FromSeconds(12), cancellationToken);
         }
-        catch (DBusErrorReplyException exception) when (
+        catch (DBusException exception) when (
             exception.ErrorName.Contains("AlreadyConnected", StringComparison.OrdinalIgnoreCase))
         {
         }
     }
 
     private static async Task TrySetLeDiscoveryFilterAsync(
-        DBusConnection connection,
+        Connection connection,
         string adapterPath,
         CancellationToken cancellationToken)
     {
@@ -333,14 +333,14 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
             var message = BuildDiscoveryFilterCall(connection, adapterPath);
             await connection.CallMethodAsync(message).WaitAsync(cancellationToken);
         }
-        catch (DBusErrorReplyException)
+        catch (DBusException)
         {
             // Fall back to default BlueZ discovery if LE-only filtering is unsupported.
         }
     }
 
     private static async Task<bool> StartDiscoveryAsync(
-        DBusConnection connection,
+        Connection connection,
         string adapterPath,
         CancellationToken cancellationToken)
     {
@@ -350,14 +350,14 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
             await connection.CallMethodAsync(message).WaitAsync(cancellationToken);
             return true;
         }
-        catch (DBusErrorReplyException exception) when (
+        catch (DBusException exception) when (
             exception.ErrorName.Contains("InProgress", StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
     }
 
-    private static async Task TryStopDiscoveryAsync(DBusConnection connection, string adapterPath)
+    private static async Task TryStopDiscoveryAsync(Connection connection, string adapterPath)
     {
         try
         {
@@ -370,7 +370,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
     }
 
     private static MessageBuffer BuildSimpleCall(
-        DBusConnection connection,
+        Connection connection,
         string path,
         string @interface,
         string member)
@@ -386,7 +386,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         return writer.CreateMessage();
     }
 
-    private static MessageBuffer BuildDiscoveryFilterCall(DBusConnection connection, string adapterPath)
+    private static MessageBuffer BuildDiscoveryFilterCall(Connection connection, string adapterPath)
     {
         var filter = new Dictionary<string, VariantValue>
         {
