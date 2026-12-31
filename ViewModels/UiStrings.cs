@@ -107,7 +107,9 @@ public sealed class UiStrings : ObservableObject
     public string ConnectionTitle => S("Connection", "Conexão");
     public string ConnectionSubtitle => S("Manage how the earbuds behave between your PC and phone.", "Gerencie como os fones se comportam entre o PC e o celular.");
     public string ReapplyAutomaticallyTitle => S("Reapply automatically", "Reaplicar automaticamente");
-    public string ReapplyAutomaticallyCaption => S("Restores your profile whenever the earbuds appear in Windows.", "Restaura seu perfil sempre que os fones reconectarem ao Windows.");
+    public string ReapplyAutomaticallyCaption => OperatingSystem.IsLinux()
+        ? S("Restores your profile whenever the earbuds connect on Linux.", "Restaura seu perfil sempre que os fones reconectarem no Linux.")
+        : S("Restores your profile whenever the earbuds appear in Windows.", "Restaura seu perfil sempre que os fones reconectarem ao Windows.");
     public string AutoPowerOffTitle => S("Automatic power off", "Desligamento automático");
     public string AutoPowerOffCaption => S("Timeout configured in the earbuds' power manager.", "Tempo configurado no gerenciador de energia dos fones.");
     public string ControlChannelTitle => S("Control channel", "Canal de controle");
@@ -131,11 +133,14 @@ public sealed class UiStrings : ObservableObject
     public string SaveNowButton => S("Save now", "Salvar agora");
     public string ReapplyOnConnectionTitle => S("Reapply on connection", "Reaplicar ao conectar");
     public string ReapplyOnConnectionCaption => S("Keeps your setup consistent even after using the mobile app.", "Mantém suas configurações mesmo após usar o app de celular.");
-    public string RunAtStartupTitle => S("Run at Windows startup", "Iniciar com o Windows");
+    public string RunAtStartupTitle => OperatingSystem.IsLinux()
+        ? S("Run at system startup", "Iniciar com o sistema")
+        : S("Run at Windows startup", "Iniciar com o Windows");
     public string AboutFooter => S("Open source · no account · no firmware updates · not affiliated with QCY", "Código aberto · sem conta · sem atualização de firmware · sem afiliação à QCY");
 
-    // Tray flyout
+    // Tray flyout & menu
     public string TrayOpenSettingsTooltip => S("Open settings", "Abrir configurações");
+    public string TrayQuickPanelLabel => S("Quick panel", "Painel rápido");
     public string TrayClosePanelTooltip => S("Close panel", "Fechar painel");
     public string TrayExitTooltip => S("Exit OpenQCY", "Sair do OpenQCY");
     public string TrayValidatedFooter => S("VALIDATED QCY CONTROL", "CONTROLE QCY VALIDADO");
@@ -145,7 +150,9 @@ public sealed class UiStrings : ObservableObject
     {
         Services.AppLanguage.Portuguese => "Português (Brasil)",
         Services.AppLanguage.English => "English",
-        _ => S("Automatic (Windows)", "Automático (Windows)"),
+        _ => OperatingSystem.IsLinux()
+            ? S("Automatic (System)", "Automático (Sistema)")
+            : S("Automatic (Windows)", "Automático (Windows)"),
     };
 
     public string NoiseModeLabel(string canonical) => canonical switch

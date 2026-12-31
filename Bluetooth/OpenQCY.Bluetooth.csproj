@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Bluetooth.Abstractions\OpenQCY.Bluetooth.Abstractions.csproj" />
     <ProjectReference Include="..\Protocol\OpenQCY.Protocol.csproj" />
   </ItemGroup>
 </Project>

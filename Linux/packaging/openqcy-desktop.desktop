@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=OpenQCY Desktop
+GenericName=QCY Earbuds Controller
+Comment=Open-source desktop controller for QCY MeloBuds N70 and N65 earbuds
+Comment[pt_BR]=Controlador open source para fones QCY MeloBuds N70 e N65
+Exec=/usr/bin/openqcy-desktop %U
+Icon=openqcy-desktop
+Terminal=false
+Categories=Audio;AudioVideo;Utility;Settings;
+Keywords=QCY;MeloBuds;N65;N70;Bluetooth;Earbuds;ANC;Game Mode;
+StartupNotify=true
+StartupWMClass=OpenQCY.Desktop

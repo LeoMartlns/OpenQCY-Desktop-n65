@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>OpenQCY.Desktop</AssemblyName>
+    <RootNamespace>OpenQCY_Desktop.Linux</RootNamespace>
+    <Version>0.5.0</Version>
+    <Product>OpenQCY Desktop</Product>
+    <Company>OpenQCY Community</Company>
+    <Authors>GiorgioRafael, MatheusFerreiraS, and OpenQCY contributors</Authors>
+    <Description>Open-source Linux controller for QCY MeloBuds N70 and N65 earbuds.</Description>
+    <RepositoryUrl>https://github.com/LeoMartlns/OpenQCY-Desktop-n65</RepositoryUrl>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.24" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.24" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Bluetooth.Abstractions\OpenQCY.Bluetooth.Abstractions.csproj" />
+    <ProjectReference Include="..\Bluetooth.Linux\OpenQCY.Bluetooth.Linux.csproj" />
+    <ProjectReference Include="..\Device\OpenQCY.Device.csproj" />
+    <ProjectReference Include="..\Protocol\OpenQCY.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Services\AppLanguage.cs" Link="Shared\Services\AppLanguage.cs" />
+    <Compile Include="..\Services\DeviceProfile.cs" Link="Shared\Services\DeviceProfile.cs" />
+    <Compile Include="..\Services\ProfileStore.cs" Link="Shared\Services\ProfileStore.cs" />
+    <Compile Include="..\ViewModels\UiStrings.cs" Link="Shared\ViewModels\UiStrings.cs" />
+    <Compile Include="..\ViewModels\EqualizerBandViewModel.cs" Link="Shared\ViewModels\EqualizerBandViewModel.cs" />
+    <Compile Include="..\ViewModels\GestureViewModel.cs" Link="Shared\ViewModels\GestureViewModel.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="..\Assets\AppIcon-v2.png" Link="Assets\AppIcon-v2.png" />
+  </ItemGroup>
+</Project>

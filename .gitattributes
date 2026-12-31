@@ -1,5 +1,8 @@
 * text=auto eol=lf
 *.cs text diff=csharp
 *.xaml text
+*.axaml text
+*.sh text eol=lf
+*.desktop text eol=lf
 *.png binary
 *.ico binary

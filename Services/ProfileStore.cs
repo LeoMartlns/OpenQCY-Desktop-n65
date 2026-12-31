@@ -9,10 +9,29 @@ public sealed class ProfileStore
         WriteIndented = true,
     };
 
-    private readonly string _profilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "OpenQCY Desktop",
-        "profile.json");
+    private readonly string _profilePath;
+
+    public ProfileStore(string? profilePath = null)
+    {
+        _profilePath = profilePath ?? GetDefaultProfilePath();
+    }
+
+    public static string GetDefaultProfilePath()
+    {
+        if (OperatingSystem.IsLinux())
+        {
+            var configHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+            var baseDir = string.IsNullOrWhiteSpace(configHome)
+                ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config")
+                : configHome;
+            return Path.Combine(baseDir, "openqcy-desktop", "profile.json");
+        }
+
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "OpenQCY Desktop",
+            "profile.json");
+    }
 
     public DeviceProfile? Load()
     {

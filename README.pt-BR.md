@@ -7,15 +7,21 @@
 ## Download
 
 [![Baixar para Windows](https://img.shields.io/badge/Baixar-Windows_11_x64-25c98b?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-Setup.exe)
+[![Baixar para Linux (.deb)](https://img.shields.io/badge/Baixar-Linux_amd64_.deb-25c98b?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest)
 
-Baixe e execute `OpenQCY-Desktop-Setup.exe`. O instalador é autocontido, instala somente para o usuário atual e não exige o runtime do .NET nem acesso de administrador.
+- **Windows 11 (x64):** Baixe e execute `OpenQCY-Desktop-Setup.exe` (autocontido, para o usuário atual, sem precisar do runtime .NET ou administrador) ou use o [ZIP portátil](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-win-x64.zip).
+- **Linux (Ubuntu / Debian / Mint / Pop!_OS amd64):** Baixe o arquivo `openqcy-desktop_0.5.0_amd64.deb` em [Releases](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest) e instale com:
+  ```bash
+  sudo apt install ./openqcy-desktop_0.5.0_amd64.deb
+  ```
+  Também disponibilizamos o [pacote portátil Linux (.tar.gz)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-linux-x64.tar.gz) em cada release.
 
-[ZIP portátil](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-win-x64.zip) · [Todas as versões](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases)
+[Todas as versões](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases)
 
 > [!NOTE]
-> As compilações comunitárias ainda não são assinadas. O Windows pode exibir "Editor desconhecido" ou um aviso do Microsoft Defender SmartScreen. Confira o download com o arquivo `SHA256SUMS.txt` da versão.
+> As compilações comunitárias ainda não são assinadas. Confira os downloads com o arquivo `SHA256SUMS.txt` da versão. No Linux, garanta que o serviço `bluetooth` (BlueZ) esteja ativo e os fones próximos ou pareados.
 
-OpenQCY Desktop é um controlador open source para fones QCY no Windows, com suporte ao **QCY MeloBuds N70 (HT18)** e **QCY MeloBuds N65**.
+OpenQCY Desktop é um controlador open source para fones QCY no **Windows e Linux**, com suporte ao **QCY MeloBuds N70 (HT18)** e **QCY MeloBuds N65**.
 
 Baseado em [GiorgioRafael/OpenQCY-Desktop](https://github.com/GiorgioRafael/OpenQCY-Desktop) e na implementação do protocolo Jieli do N65 por [MatheusFerreiraS](https://github.com/MatheusFerreiraS/OpenQCY-Desktop-n65) ([PR #6](https://github.com/GiorgioRafael/OpenQCY-Desktop/pull/6)), com suporte adicional ao Vendor ID `32891` (`0x807B`) do N65, interface em Português (Brasil) e Inglês com troca ao vivo, correções de estabilidade para reinício do link BLE no Modo de Jogo / LDAC, descoberta mais rápida para o N65, tooltip dinâmico na bandeja e log de diagnóstico de protocolo integrado.
 
@@ -57,30 +63,44 @@ Atualização de firmware, conta, telemetria, anúncios e loja estão explicitam
 ## Tecnologia
 
 - C# 14 e .NET 10 LTS
-- WinUI 3 / Windows App SDK
-- APIs Bluetooth GATT do Windows
-- MVVM com CommunityToolkit.Mvvm
-- Instalador e distribuição portátil autocontidos para Windows 11
+- **Windows:** WinUI 3 / Windows App SDK + APIs Bluetooth GATT do Windows
+- **Linux:** Avalonia UI 11 + BlueZ via D-Bus (`Tmds.DBus.Protocol`) + XDG Autostart e bandeja StatusNotifier
+- Núcleo compartilhado de protocolo (`OpenQCY.Protocol`) e dispositivo (`OpenQCY.Device`) com MVVM (`CommunityToolkit.Mvvm`)
+- Instalador autocontido para Windows 11 (`.exe`), pacote Debian/Ubuntu (`.deb`) e arquivos portáteis
 
-A identidade visual se chama **OpenQCY Glass**: uma interpretação nativa do Windows da clareza, profundidade, cantos amplos e expansão contextual das interfaces modernas da Apple. Ela usa controles WinUI nativos e recursos originais do projeto; não distribui fontes, ícones ou imagens da Apple.
+A identidade visual se chama **OpenQCY Glass**: uma interpretação nativa da clareza, profundidade, cantos amplos e expansão contextual das interfaces modernas. Ela usa recursos originais do projeto e não distribui fontes, ícones ou imagens proprietárias.
 
 ## Compilação
 
-Pré-requisitos:
+### Windows
 
-- Windows 11
-- SDK do .NET 10
-- Inno Setup 6.7 ou posterior (somente para criar o instalador localmente)
+Pré-requisitos: Windows 11, SDK do .NET 10 e Inno Setup 6.7+ (somente para o instalador).
 
 ```powershell
 dotnet restore -r win-x64
 dotnet build -c Debug -p:Platform=x64 -p:RuntimeIdentifier=win-x64
-dotnet run -c Debug -p:Platform=x64 -p:RuntimeIdentifier=win-x64
 dotnet test tests/OpenQCY.Desktop.Tests.csproj -c Release
-pwsh ./scripts/build-installer.ps1 -Version 0.2.0
+pwsh ./scripts/build-installer.ps1 -Version 0.5.0
 ```
 
-O GitHub Actions gera as duas distribuições. Enviar uma tag semântica como `v0.2.0` publica o instalador, o ZIP portátil e os checksums no GitHub Releases. Consulte o [guia de lançamento](docs/releasing.md), a [arquitetura](docs/architecture.md), a [pesquisa do protocolo](docs/protocol-research.md) e a [linha de base de desempenho](docs/performance.md).
+### Linux (Debian / Ubuntu)
+
+Pré-requisitos: SDK do .NET 10, `bluez` e `dpkg-deb`.
+
+```bash
+dotnet test tests/Linux/OpenQCY.Linux.Tests.csproj -c Release
+dotnet publish Linux/OpenQCY.Linux.csproj -c Release -r linux-x64 --self-contained true -p:Version=0.5.0 -o artifacts/publish-linux
+./Linux/packaging/build-deb.sh --version 0.5.0 --publish-dir artifacts/publish-linux --output-dir artifacts/deb
+```
+
+No Linux você também pode rodar o diagnóstico CLI via BlueZ diretamente:
+
+```bash
+openqcy-desktop --probe
+openqcy-desktop --probe --game-mode on
+```
+
+O GitHub Actions gera todas as distribuições (Windows e Linux) automaticamente. Enviar uma tag semântica como `v0.5.0` publica o `.deb`, o `.tar.gz` portátil Linux, o instalador Windows, o ZIP portátil Windows e o `SHA256SUMS.txt` no GitHub Releases. Consulte o [guia de lançamento](docs/releasing.md), a [arquitetura](docs/architecture.md), a [pesquisa do protocolo](docs/protocol-research.md) e a [linha de base de desempenho](docs/performance.md).
 
 ## Segurança
 

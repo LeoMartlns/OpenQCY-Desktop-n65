@@ -1,0 +1,795 @@
+<Window
+    x:Class="OpenQCY_Desktop.Linux.Views.MainWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:conv="using:OpenQCY_Desktop.Linux.Converters"
+    xmlns:sharedVm="using:OpenQCY_Desktop.ViewModels"
+    xmlns:vm="using:OpenQCY_Desktop.Linux.ViewModels"
+    x:DataType="vm:LinuxMainViewModel"
+    Title="{Binding WindowTitle}"
+    Icon="avares://OpenQCY.Desktop/Assets/AppIcon-v2.png"
+    Width="1180"
+    Height="780"
+    MinWidth="920"
+    MinHeight="620"
+    WindowStartupLocation="CenterScreen"
+    Background="{StaticResource OpenQCYBackgroundBrush}">
+
+    <Window.Resources>
+        <!-- Drawn from scratch so the project ships no QCY assets. Left earbud; the right card mirrors it. -->
+        <DataTemplate x:Key="EarbudIllustrationTemplate" x:DataType="x:Object">
+            <Viewbox Height="150">
+                <Canvas Width="181" Height="295">
+                    <Path Data="M116,4 C152,4 181,30 180,64 C179,96 166,118 149,132 L149,182 L72,180 C42,172 24,140 25,100 C26,60 44,30 70,14 C86,6 100,4 116,4 Z">
+                        <Path.Fill>
+                            <LinearGradientBrush StartPoint="20%,0%" EndPoint="90%,100%">
+                                <GradientStop Offset="0" Color="#FF6A6F76" />
+                                <GradientStop Offset="0.3" Color="#FF35393E" />
+                                <GradientStop Offset="0.7" Color="#FF1A1C1F" />
+                                <GradientStop Offset="1" Color="#FF2C3035" />
+                            </LinearGradientBrush>
+                        </Path.Fill>
+                    </Path>
+                    <Path Data="M64,20 C82,9 104,6 124,8" Stroke="#59FFFFFF" StrokeThickness="2" StrokeLineCap="Round" />
+                    <Path Data="M160,24 C174,38 178,58 175,78" Stroke="#40FFFFFF" StrokeThickness="3" StrokeLineCap="Round" />
+                    <Path Data="M30,80 C10,82 0,100 1,118 C2,140 14,158 30,168 C46,177 64,181 82,183 L82,118 C70,94 50,79 30,80 Z">
+                        <Path.Fill>
+                            <RadialGradientBrush Center="30%,30%" GradientOrigin="25%,25%" RadiusX="80%" RadiusY="80%">
+                                <GradientStop Offset="0" Color="#FF4E5359" />
+                                <GradientStop Offset="0.55" Color="#FF25282C" />
+                                <GradientStop Offset="1" Color="#FF0E0F11" />
+                            </RadialGradientBrush>
+                        </Path.Fill>
+                    </Path>
+                    <Path Data="M30,80 C10,82 0,100 1,118 C2,140 14,158 30,168" Stroke="#40FFFFFF" StrokeThickness="1.5" />
+                    <Path Data="M12,100 C16,90 24,85 32,85" Stroke="#59FFFFFF" StrokeThickness="2" StrokeLineCap="Round" />
+                    <Ellipse Canvas.Left="14" Canvas.Top="104" Width="26" Height="36" Fill="#30000000" Stroke="#1FFFFFFF" StrokeThickness="1" />
+                    <Ellipse Canvas.Left="164" Canvas.Top="92" Width="4" Height="4" Fill="#FF050607" Stroke="#30FFFFFF" StrokeThickness="0.5" />
+                    <Rectangle Canvas.Left="81" Canvas.Top="6" Width="68" Height="288" RadiusX="18" RadiusY="18">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                <GradientStop Offset="0" Color="#FF9AA0A7" />
+                                <GradientStop Offset="0.2" Color="#FFE3E6E9" />
+                                <GradientStop Offset="0.8" Color="#FFB4B9BF" />
+                                <GradientStop Offset="1" Color="#FF6B7179" />
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <Rectangle Canvas.Left="84" Canvas.Top="10" Width="62" Height="280" RadiusX="15" RadiusY="15" Fill="#FF0D0F11" />
+                    <Rectangle Canvas.Left="87" Canvas.Top="14" Width="56" Height="272" RadiusX="12" RadiusY="12">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,0%">
+                                <GradientStop Offset="0" Color="#FF4E555E" />
+                                <GradientStop Offset="0.18" Color="#FFB9BFC6" />
+                                <GradientStop Offset="0.32" Color="#FFE4E7EA" />
+                                <GradientStop Offset="0.55" Color="#FF9EA5AD" />
+                                <GradientStop Offset="0.85" Color="#FF6A717A" />
+                                <GradientStop Offset="1" Color="#FF3E444B" />
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <Rectangle Canvas.Left="87" Canvas.Top="14" Width="56" Height="272" RadiusX="12" RadiusY="12">
+                        <Rectangle.Fill>
+                            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                                <GradientStop Offset="0" Color="#33FFFFFF" />
+                                <GradientStop Offset="0.25" Color="#00FFFFFF" />
+                                <GradientStop Offset="0.8" Color="#00000000" />
+                                <GradientStop Offset="1" Color="#40000000" />
+                            </LinearGradientBrush>
+                        </Rectangle.Fill>
+                    </Rectangle>
+                    <Rectangle Canvas.Left="100" Canvas.Top="34" Width="7" Height="232" RadiusX="3.5" RadiusY="3.5" Fill="#66FFFFFF" />
+                    <Rectangle Canvas.Left="131" Canvas.Top="40" Width="3" Height="220" RadiusX="1.5" RadiusY="1.5" Fill="#26FFFFFF" />
+                </Canvas>
+            </Viewbox>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid ColumnDefinitions="252,*">
+        <!-- Sidebar -->
+        <Border
+            Grid.Column="0"
+            Background="{StaticResource OpenQCYSidebarBrush}"
+            BorderBrush="{StaticResource OpenQCYStrokeBrush}"
+            BorderThickness="0,0,1,0">
+            <Grid Margin="16,20,16,16" RowDefinitions="Auto,Auto,*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <Border Width="42" Height="42" Background="{StaticResource OpenQCYAccentStrongBrush}" CornerRadius="14">
+                        <PathIcon Data="{StaticResource IconHeadphones}" Width="21" Height="21" Foreground="#FF07110D" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock FontSize="16" FontWeight="SemiBold" Text="OpenQCY" />
+                        <TextBlock Classes="Caption" Text="Desktop · Linux" />
+                    </StackPanel>
+                </StackPanel>
+
+                <Border
+                    Grid.Row="1"
+                    Margin="0,22,0,18"
+                    Padding="12"
+                    Background="#12FFFFFF"
+                    BorderBrush="{StaticResource OpenQCYStrokeBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Border Width="34" Height="34" Background="#1837D88A" CornerRadius="17">
+                            <PathIcon Data="{StaticResource IconBluetooth}" Width="16" Height="16" Foreground="{StaticResource OpenQCYAccentBrush}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding ModelLabel}" />
+                            <TextBlock Classes="Caption" Text="{Binding Text.LocalBleControl}" />
+                        </StackPanel>
+                        <Ellipse Grid.Column="2" Width="8" Height="8" Fill="{Binding ConnectionIndicatorBrush}" VerticalAlignment="Center" />
+                    </Grid>
+                </Border>
+
+                <StackPanel Grid.Row="2" Spacing="4">
+                    <Button Classes="NavButton" Classes.active="{Binding IsOverviewSection}" Command="{Binding SelectSectionCommand}" CommandParameter="Overview" Click="NavButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <PathIcon Data="{StaticResource IconHome}" Width="16" Height="16" />
+                            <TextBlock VerticalAlignment="Center" Text="{Binding Text.NavOverview}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="NavButton" Classes.active="{Binding IsSoundSection}" Command="{Binding SelectSectionCommand}" CommandParameter="Sound" Click="NavButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <PathIcon Data="{StaticResource IconSound}" Width="16" Height="16" />
+                            <TextBlock VerticalAlignment="Center" Text="{Binding Text.NavSound}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="NavButton" Classes.active="{Binding IsControlsSection}" Command="{Binding SelectSectionCommand}" CommandParameter="Controls" Click="NavButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <PathIcon Data="{StaticResource IconControls}" Width="16" Height="16" />
+                            <TextBlock VerticalAlignment="Center" Text="{Binding Text.NavControls}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="NavButton" Classes.active="{Binding IsConnectionSection}" Command="{Binding SelectSectionCommand}" CommandParameter="Connection" Click="NavButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <PathIcon Data="{StaticResource IconBluetooth}" Width="16" Height="16" />
+                            <TextBlock VerticalAlignment="Center" Text="{Binding Text.NavConnection}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="NavButton" Classes.active="{Binding IsGeneralSection}" Command="{Binding SelectSectionCommand}" CommandParameter="General" Click="NavButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <PathIcon Data="{StaticResource IconSettings}" Width="16" Height="16" />
+                            <TextBlock VerticalAlignment="Center" Text="{Binding Text.NavGeneral}" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <StackPanel Grid.Row="3" Spacing="8">
+                    <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
+                    <StackPanel Margin="6,8,6,0" Orientation="Horizontal" Spacing="8">
+                        <PathIcon Data="{StaticResource IconInfo}" Width="13" Height="13" Foreground="{StaticResource OpenQCYMutedBrush}" />
+                        <TextBlock Classes="Caption" Text="{Binding Text.SidebarFooter}" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Content Area -->
+        <Grid Grid.Column="1" Background="#59080C12">
+            <!-- OVERVIEW -->
+            <ScrollViewer IsVisible="{Binding IsOverviewSection}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="960" Margin="38,28,38,44" HorizontalAlignment="Stretch" Spacing="20">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel>
+                            <TextBlock Classes="SectionTitle" Text="{Binding Text.OverviewTitle}" />
+                            <TextBlock Margin="0,5,0,0" Foreground="{StaticResource OpenQCYMutedBrush}" Text="{Binding Text.OverviewSubtitle}" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="RoundIconButton" VerticalAlignment="Center" Command="{Binding DiscoverDevicesCommand}" IsEnabled="{Binding IsNotBusy}" ToolTip.Tip="{Binding Text.RefreshStatusTooltip}">
+                            <PathIcon Data="{StaticResource IconRefresh}" Width="16" Height="16" />
+                        </Button>
+                    </Grid>
+
+                    <StackPanel Spacing="6">
+                        <Border Padding="16,12" Background="{Binding StatusBannerBackground}" BorderBrush="{Binding StatusBannerBorderBrush}" BorderThickness="1" CornerRadius="14">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                <Ellipse Width="10" Height="10" Fill="{Binding ConnectionIndicatorBrush}" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Spacing="2">
+                                    <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Text.RealBluetoothTitle}" />
+                                    <TextBlock Classes="Caption" Text="{Binding DiscoveryStatus}" Foreground="#DDE6EDF6" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding ShowActivityBar}" />
+                    </StackPanel>
+
+                    <Border Classes="GlassCard">
+                        <Grid ColumnDefinitions="1.05*,1.4*" ColumnSpacing="24">
+                            <StackPanel Spacing="18">
+                                <StackPanel Orientation="Horizontal" Spacing="14">
+                                    <Border Width="58" Height="58" Background="#1837D88A" CornerRadius="20">
+                                        <PathIcon Data="{StaticResource IconHeadphones}" Width="28" Height="28" Foreground="{StaticResource OpenQCYAccentBrush}" />
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                                        <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding DeviceName}" TextTrimming="CharacterEllipsis" />
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Ellipse Width="7" Height="7" Fill="{Binding ConnectionIndicatorBrush}" VerticalAlignment="Center" />
+                                            <TextBlock FontSize="12" Foreground="{StaticResource OpenQCYAccentBrush}" Text="{Binding ConnectionStatus}" />
+                                        </StackPanel>
+                                        <TextBlock Classes="Caption" Text="{Binding FirmwareVersion}" />
+                                    </StackPanel>
+                                </StackPanel>
+
+                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Classes="Caption" Text="{Binding Text.BatteryLeft}" />
+                                        <TextBlock FontSize="19" FontWeight="SemiBold" Text="{Binding LeftBatteryDisplay}" />
+                                        <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding LeftBattery}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="6">
+                                        <TextBlock Classes="Caption" Text="{Binding Text.BatteryRight}" />
+                                        <TextBlock FontSize="19" FontWeight="SemiBold" Text="{Binding RightBatteryDisplay}" />
+                                        <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding RightBattery}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Spacing="6">
+                                        <TextBlock Classes="Caption" Text="{Binding Text.BatteryCase}" />
+                                        <TextBlock FontSize="19" FontWeight="SemiBold" Text="{Binding CaseBatteryDisplay}" />
+                                        <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding CaseBattery}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                    <PathIcon Data="{StaticResource IconInfo}" Width="12" Height="12" VerticalAlignment="Top" Margin="0,2,0,0" Foreground="{StaticResource OpenQCYAccentBrush}" />
+                                    <TextBlock Grid.Column="1" Classes="Caption" Text="{Binding BatteryStatus}" />
+                                </Grid>
+                            </StackPanel>
+
+                            <Border Grid.Column="1" Padding="20" Background="#10000000" CornerRadius="18">
+                                <StackPanel Spacing="14">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Classes="CardTitle" Text="{Binding Text.NoiseControlTitle}" />
+                                        <TextBlock VerticalAlignment="Bottom" Margin="0,0,0,2" Classes="Caption" Text="{Binding Text.SyncedWithEarbuds}" />
+                                    </StackPanel>
+                                    <ListBox Classes="OptionPills" ItemsSource="{Binding NoiseModes}" SelectedItem="{Binding SelectedNoiseMode, Mode=TwoWay}">
+                                        <ListBox.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ListBox.ItemsPanel>
+                                    </ListBox>
+                                    <Border
+                                        IsVisible="{Binding ShowCancellationModes}"
+                                        Padding="13,11"
+                                        Background="#0CFFFFFF"
+                                        BorderBrush="#16FFFFFF"
+                                        BorderThickness="1"
+                                        CornerRadius="14">
+                                        <StackPanel Spacing="8">
+                                            <StackPanel>
+                                                <TextBlock FontSize="12" FontWeight="SemiBold" Text="{Binding Text.CancellationModeTitle}" />
+                                                <TextBlock Margin="0,2,0,0" Classes="Caption" Text="{Binding Text.CancellationModeCaption}" />
+                                            </StackPanel>
+                                            <ListBox Classes="OptionPills" ItemsSource="{Binding NoiseCancellationModes}" SelectedItem="{Binding SelectedNoiseCancellationMode, Mode=TwoWay}">
+                                                <ListBox.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ListBox.ItemsPanel>
+                                            </ListBox>
+                                        </StackPanel>
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <PathIcon Data="{StaticResource IconSound}" Width="14" Height="14" Foreground="{StaticResource OpenQCYBlueBrush}" />
+                                        <TextBlock Classes="Caption" Text="{Binding Text.NoiseControlFooter}" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="18">
+                        <Border Classes="CompactGlassCard" IsVisible="{Binding IsN65Model}">
+                            <StackPanel Spacing="16">
+                                <Grid>
+                                    <Border Width="38" Height="38" HorizontalAlignment="Left" Background="#1C55A8FF" CornerRadius="13">
+                                        <PathIcon Data="{StaticResource IconEqualizer}" Width="17" Height="17" Foreground="{StaticResource OpenQCYBlueBrush}" />
+                                    </Border>
+                                    <ToggleSwitch HorizontalAlignment="Right" OffContent="" OnContent="" IsChecked="{Binding DynamicEqualizerEnabled, Mode=TwoWay}" />
+                                </Grid>
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.DynamicEqTitle}" />
+                                    <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.DynamicEqOverviewCaption}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Classes="CompactGlassCard" IsVisible="{Binding IsN70Model}">
+                            <StackPanel Spacing="16">
+                                <Grid>
+                                    <Border Width="38" Height="38" HorizontalAlignment="Left" Background="#1C55A8FF" CornerRadius="13">
+                                        <PathIcon Data="{StaticResource IconEar}" Width="17" Height="17" Foreground="{StaticResource OpenQCYBlueBrush}" />
+                                    </Border>
+                                    <ToggleSwitch HorizontalAlignment="Right" OffContent="" OnContent="" IsChecked="{Binding WearDetection, Mode=TwoWay}" />
+                                </Grid>
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.WearDetectionTitle}" />
+                                    <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.WearDetectionCaption}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="1" Classes="CompactGlassCard" IsVisible="{Binding IsN65Model}">
+                            <StackPanel Spacing="16">
+                                <Grid>
+                                    <Border Width="38" Height="38" HorizontalAlignment="Left" Background="#1C66D6A3" CornerRadius="13">
+                                        <PathIcon Data="{StaticResource IconSpark}" Width="17" Height="17" Foreground="{StaticResource OpenQCYAccentBrush}" />
+                                    </Border>
+                                    <ToggleSwitch HorizontalAlignment="Right" OffContent="" OnContent="" IsChecked="{Binding LdacEnabled, Mode=TwoWay}" />
+                                </Grid>
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.LdacTitle}" />
+                                    <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.LdacOverviewCaption}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="1" Classes="CompactGlassCard" IsVisible="{Binding IsN70Model}">
+                            <StackPanel Spacing="16">
+                                <Grid>
+                                    <Border Width="38" Height="38" HorizontalAlignment="Left" Background="#1C66D6A3" CornerRadius="13">
+                                        <PathIcon Data="{StaticResource IconBluetooth}" Width="17" Height="17" Foreground="{StaticResource OpenQCYAccentBrush}" />
+                                    </Border>
+                                    <ToggleSwitch HorizontalAlignment="Right" OffContent="" OnContent="" IsChecked="{Binding MultipointEnabled, Mode=TwoWay}" />
+                                </Grid>
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.MultipointTitle}" />
+                                    <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.MultipointOverviewCaption}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Grid.Column="2" Classes="CompactGlassCard">
+                            <StackPanel Spacing="16">
+                                <Grid>
+                                    <Border Width="38" Height="38" HorizontalAlignment="Left" Background="#1CFFB35C" CornerRadius="13">
+                                        <PathIcon Data="{StaticResource IconGamepad}" Width="17" Height="17" Foreground="#FFFFB35C" />
+                                    </Border>
+                                    <ToggleSwitch HorizontalAlignment="Right" OffContent="" OnContent="" IsChecked="{Binding GameModeEnabled, Mode=TwoWay}" />
+                                </Grid>
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.GameModeTitle}" />
+                                    <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding GameModeDescription}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Border Classes="GlassCard">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="20">
+                            <StackPanel>
+                                <TextBlock Classes="CardTitle" Text="{Binding Text.PersistentProfileTitle}" />
+                                <TextBlock Margin="0,5,0,0" Classes="Caption" Text="{Binding Text.PersistentProfileCaption}" />
+                                <TextBlock Margin="0,10,0,0" FontSize="12" Foreground="{StaticResource OpenQCYAccentBrush}" Text="{Binding SaveStatus}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button Grid.Column="1" VerticalAlignment="Center" Classes="AccentButton" Command="{Binding ApplyProfileCommand}" Content="{Binding Text.ApplyProfileButton}" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- SOUND -->
+            <ScrollViewer IsVisible="{Binding IsSoundSection}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="960" Margin="38,28,38,44" HorizontalAlignment="Stretch" Spacing="20">
+                    <StackPanel>
+                        <TextBlock Classes="SectionTitle" Text="{Binding Text.SoundTitle}" />
+                        <TextBlock Margin="0,5,0,0" Foreground="{StaticResource OpenQCYMutedBrush}" Text="{Binding Text.SoundSubtitle}" />
+                    </StackPanel>
+
+                    <Border Classes="GlassCard">
+                        <StackPanel Spacing="18">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.EqualizerTitle}" />
+                                    <TextBlock Classes="Caption" Text="{Binding EqualizerCapabilityStatus}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal" Spacing="10">
+                                    <ComboBox Width="190" IsEnabled="{Binding EqualizerPresetsSupported}" ItemsSource="{Binding EqualizerPresets}" SelectedItem="{Binding SelectedEqualizerPreset, Mode=TwoWay}" />
+                                    <Button Command="{Binding ResetEqualizerCommand}" Content="{Binding Text.ResetButton}" />
+                                    <Button Classes="AccentButton" Command="{Binding ApplyEqualizerCommand}" IsEnabled="{Binding EqualizerSupported}" Content="{Binding Text.ApplyButton}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- N70 10-band EQ -->
+                            <Grid Height="245" ColumnDefinitions="*,*,*,*,*,*,*,*,*,*" ColumnSpacing="10" IsVisible="{Binding IsN70Model}">
+                                <StackPanel Grid.Column="0" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand1, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="31" /></StackPanel>
+                                <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand2, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="62" /></StackPanel>
+                                <StackPanel Grid.Column="2" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand3, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="125" /></StackPanel>
+                                <StackPanel Grid.Column="3" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand4, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="250" /></StackPanel>
+                                <StackPanel Grid.Column="4" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand5, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="500" /></StackPanel>
+                                <StackPanel Grid.Column="5" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand6, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="1k" /></StackPanel>
+                                <StackPanel Grid.Column="6" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand7, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="2k" /></StackPanel>
+                                <StackPanel Grid.Column="7" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand8, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="4k" /></StackPanel>
+                                <StackPanel Grid.Column="8" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand9, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="8k" /></StackPanel>
+                                <StackPanel Grid.Column="9" HorizontalAlignment="Center" Spacing="8"><Slider Height="190" Minimum="-8" Maximum="8" TickFrequency="0.5" IsSnapToTickEnabled="True" Orientation="Vertical" Value="{Binding EqBand10, Mode=TwoWay}" /><TextBlock Classes="Caption" HorizontalAlignment="Center" Text="16k" /></StackPanel>
+                            </Grid>
+
+                            <!-- N65 Parametric EQ -->
+                            <StackPanel Spacing="14" IsVisible="{Binding IsN65Model}">
+                                <Grid ColumnDefinitions="*,*,Auto,Auto" ColumnSpacing="10">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Classes="Caption" Text="{Binding Text.SavedCurvesHeader}" />
+                                        <ComboBox HorizontalAlignment="Stretch" PlaceholderText="{Binding Text.SavedCurvesPlaceholder}" ItemsSource="{Binding SavedEqualizerCurves}" SelectedItem="{Binding SelectedSavedEqualizerCurve, Mode=TwoWay}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" Spacing="4">
+                                        <TextBlock Classes="Caption" Text="{Binding Text.CurveNameHeader}" />
+                                        <TextBox Watermark="{Binding Text.CurveNamePlaceholder}" Text="{Binding EqualizerCurveName, Mode=TwoWay}" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" VerticalAlignment="Bottom" Classes="AccentButton" Command="{Binding SaveEqualizerCurveCommand}" Content="{Binding Text.SaveCurveButton}" />
+                                    <Button Grid.Column="3" VerticalAlignment="Bottom" Command="{Binding DeleteEqualizerCurveCommand}" Content="{Binding Text.DeleteButton}" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Classes="Caption" Text="{Binding Text.BandCountHeader}" />
+                                        <NumericUpDown Width="140" Minimum="1" Maximum="10" Increment="1" FormatString="0" Value="{Binding CustomEqualizerBandCount, Mode=TwoWay, Converter={x:Static conv:DoubleToDecimalConverter.Instance}}" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" VerticalAlignment="Bottom" Margin="0,0,0,6" Classes="Caption" Text="{Binding Text.CustomEqHint}" />
+                                    <Button Grid.Column="2" VerticalAlignment="Bottom" Command="{Binding EditSelectedPresetCommand}" Content="{Binding Text.EditSelectedPresetButton}" ToolTip.Tip="{Binding Text.EditSelectedPresetTooltip}" />
+                                </Grid>
+
+                                <Grid Margin="0,4,0,0" ColumnDefinitions="72,130,*,64,110,160" ColumnSpacing="12">
+                                    <TextBlock Grid.Column="1" Classes="Caption" Text="{Binding Text.FrequencyHeader}" />
+                                    <TextBlock Grid.Column="2" Classes="Caption" Text="{Binding Text.GainHeader}" />
+                                    <TextBlock Grid.Column="4" Classes="Caption" Text="Q" />
+                                    <TextBlock Grid.Column="5" Classes="Caption" Text="{Binding Text.FilterHeader}" />
+                                </Grid>
+
+                                <ItemsControl ItemsSource="{Binding CustomEqualizerBands}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="sharedVm:EqualizerBandViewModel">
+                                            <Grid Margin="0,4" ColumnDefinitions="72,130,*,64,110,160" ColumnSpacing="12">
+                                                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Title}" />
+                                                <NumericUpDown Grid.Column="1" Minimum="20" Maximum="20000" Increment="10" FormatString="0" Value="{Binding Frequency, Mode=TwoWay, Converter={x:Static conv:DoubleToDecimalConverter.Instance}}" />
+                                                <Slider Grid.Column="2" VerticalAlignment="Center" Minimum="-15" Maximum="15" TickFrequency="0.1" IsSnapToTickEnabled="True" Value="{Binding Gain, Mode=TwoWay}" />
+                                                <TextBlock Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" Text="{Binding GainDisplay}" />
+                                                <NumericUpDown Grid.Column="4" Minimum="0.3" Maximum="20" Increment="0.1" FormatString="0.00" Value="{Binding Q, Mode=TwoWay, Converter={x:Static conv:DoubleToDecimalConverter.Instance}}" />
+                                                <ComboBox Grid.Column="5" HorizontalAlignment="Stretch" ItemsSource="{Binding FilterTypes}" SelectedItem="{Binding FilterType, Mode=TwoWay}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="18">
+                        <Border Classes="CompactGlassCard">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.LdacTitle}" />
+                                    <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.LdacSoundCaption}" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OffContent="" OnContent="" IsChecked="{Binding LdacEnabled, Mode=TwoWay}" />
+                            </Grid>
+                        </Border>
+                        <Border Grid.Column="1" Classes="CompactGlassCard" IsVisible="{Binding IsN65Model}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.DynamicEqTitle}" />
+                                    <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.DynamicEqSoundCaption}" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OffContent="" OnContent="" IsChecked="{Binding DynamicEqualizerEnabled, Mode=TwoWay}" />
+                            </Grid>
+                        </Border>
+                        <Border Grid.Column="1" Classes="CompactGlassCard" IsVisible="{Binding IsN70Model}">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.WindReductionTitle}" />
+                                    <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.WindReductionCaption}" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OffContent="" OnContent="" IsChecked="{Binding WindReductionEnabled, Mode=TwoWay}" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <Border Classes="GlassCard" IsVisible="{Binding IsN65Model}">
+                        <Grid ColumnDefinitions="240,*,96" ColumnSpacing="24">
+                            <StackPanel>
+                                <TextBlock Classes="CardTitle" Text="{Binding Text.ChannelBalanceTitle}" />
+                                <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.ChannelBalanceCaption}" />
+                            </StackPanel>
+                            <Slider Grid.Column="1" VerticalAlignment="Center" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding ChannelBalance, Mode=TwoWay}" />
+                            <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding ChannelBalanceDisplay}" />
+                        </Grid>
+                    </Border>
+
+                    <Border Classes="GlassCard" IsVisible="{Binding IsN70Model}">
+                        <Grid ColumnDefinitions="240,*,56" ColumnSpacing="24">
+                            <StackPanel>
+                                <TextBlock Classes="CardTitle" Text="{Binding Text.PromptVolumeTitle}" />
+                                <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.PromptVolumeCaption}" />
+                            </StackPanel>
+                            <Slider Grid.Column="1" VerticalAlignment="Center" Minimum="0" Maximum="100" Value="{Binding PromptVolume, Mode=TwoWay}" />
+                            <TextBlock Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding PromptVolumeDisplay}" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- CONTROLS -->
+            <ScrollViewer IsVisible="{Binding IsControlsSection}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="960" Margin="38,28,38,44" HorizontalAlignment="Stretch" Spacing="20">
+                    <StackPanel>
+                        <TextBlock Classes="SectionTitle" Text="{Binding Text.ControlsTitle}" />
+                        <TextBlock Margin="0,5,0,0" Foreground="{StaticResource OpenQCYMutedBrush}" Text="{Binding Text.ControlsSubtitle}" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="16" IsVisible="{Binding IsN65Model}">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+                            <StackPanel>
+                                <TextBlock Classes="CardTitle" Text="{Binding Text.TouchControlsTitle}" />
+                                <TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.N65TouchCaption}" />
+                            </StackPanel>
+                            <Button Grid.Column="1" VerticalAlignment="Top" Command="{Binding RestoreFactoryGesturesCommand}" IsEnabled="{Binding KeyFunctionsSupported}" Content="{Binding Text.RestoreFactoryGesturesButton}" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="18">
+                            <Button
+                                Grid.Column="0"
+                                Height="236"
+                                Padding="0"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch"
+                                Background="{StaticResource OpenQCYCardBrush}"
+                                BorderThickness="0"
+                                Command="{Binding SelectLeftEarbudCommand}"
+                                CornerRadius="24">
+                                <Grid>
+                                    <Border BorderBrush="{StaticResource OpenQCYStrokeBrush}" BorderThickness="1" CornerRadius="24" />
+                                    <Border BorderBrush="{StaticResource OpenQCYAccentStrongBrush}" BorderThickness="2" CornerRadius="24" IsVisible="{Binding IsLeftEarbudSelected}" />
+                                    <StackPanel Margin="18" VerticalAlignment="Center" Spacing="16">
+                                        <ContentControl HorizontalAlignment="Center" ContentTemplate="{StaticResource EarbudIllustrationTemplate}" Focusable="False" />
+                                        <Grid HorizontalAlignment="Center">
+                                            <Border Padding="22,8" Background="{StaticResource OpenQCYAccentStrongBrush}" CornerRadius="18" IsVisible="{Binding IsLeftEarbudSelected}">
+                                                <TextBlock FontWeight="SemiBold" Foreground="#FF07110D" Text="{Binding Text.LeftEarbudLabel}" />
+                                            </Border>
+                                            <TextBlock Padding="22,8" Foreground="{StaticResource OpenQCYMutedBrush}" Text="{Binding Text.LeftEarbudLabel}" IsVisible="{Binding IsRightEarbudSelected}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+
+                            <Button
+                                Grid.Column="1"
+                                Height="236"
+                                Padding="0"
+                                HorizontalAlignment="Stretch"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch"
+                                Background="{StaticResource OpenQCYCardBrush}"
+                                BorderThickness="0"
+                                Command="{Binding SelectRightEarbudCommand}"
+                                CornerRadius="24">
+                                <Grid>
+                                    <Border BorderBrush="{StaticResource OpenQCYStrokeBrush}" BorderThickness="1" CornerRadius="24" />
+                                    <Border BorderBrush="{StaticResource OpenQCYAccentStrongBrush}" BorderThickness="2" CornerRadius="24" IsVisible="{Binding IsRightEarbudSelected}" />
+                                    <StackPanel Margin="18" VerticalAlignment="Center" Spacing="16">
+                                        <ContentControl HorizontalAlignment="Center" ContentTemplate="{StaticResource EarbudIllustrationTemplate}" Focusable="False" RenderTransformOrigin="50%,50%">
+                                            <ContentControl.RenderTransform>
+                                                <ScaleTransform ScaleX="-1" />
+                                            </ContentControl.RenderTransform>
+                                        </ContentControl>
+                                        <Grid HorizontalAlignment="Center">
+                                            <Border Padding="22,8" Background="{StaticResource OpenQCYAccentStrongBrush}" CornerRadius="18" IsVisible="{Binding IsRightEarbudSelected}">
+                                                <TextBlock FontWeight="SemiBold" Foreground="#FF07110D" Text="{Binding Text.RightEarbudLabel}" />
+                                            </Border>
+                                            <TextBlock Padding="22,8" Foreground="{StaticResource OpenQCYMutedBrush}" Text="{Binding Text.RightEarbudLabel}" IsVisible="{Binding IsLeftEarbudSelected}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                            </Button>
+                        </Grid>
+
+                        <Border Padding="8" Classes="GlassCard">
+                            <ItemsControl IsEnabled="{Binding KeyFunctionsSupported}" ItemsSource="{Binding SelectedEarbudGestures}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="sharedVm:GestureViewModel">
+                                        <Button
+                                            Padding="18,14"
+                                            HorizontalAlignment="Stretch"
+                                            HorizontalContentAlignment="Stretch"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Click="GestureButton_Click"
+                                            CornerRadius="16">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                                <StackPanel Spacing="2">
+                                                    <TextBlock FontSize="15" Text="{Binding TitleDisplay}" />
+                                                    <TextBlock Classes="Caption" Text="{Binding ActionDisplay}" />
+                                                </StackPanel>
+                                                <PathIcon Grid.Column="1" VerticalAlignment="Center" Width="12" Height="12" Foreground="{StaticResource OpenQCYMutedBrush}" Data="{StaticResource IconChevron}" />
+                                            </Grid>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </Border>
+                    </StackPanel>
+
+                    <Border Classes="GlassCard" IsVisible="{Binding IsN70Model}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Classes="CardTitle" Text="{Binding Text.TouchControlsTitle}" />
+                            <TextBlock Margin="0,0,0,12" Classes="Caption" Text="{Binding Text.N70TouchCaption}" />
+                            <Grid Margin="0,8" ColumnDefinitions="*,220" ColumnSpacing="20"><TextBlock VerticalAlignment="Center" Text="{Binding Text.DoubleTapLeftLabel}" /><ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding KeyFunctionsSupported}" ItemsSource="{Binding TouchActions}" SelectedItem="{Binding LeftDoubleTap, Mode=TwoWay}" /></Grid>
+                            <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
+                            <Grid Margin="0,8" ColumnDefinitions="*,220" ColumnSpacing="20"><TextBlock VerticalAlignment="Center" Text="{Binding Text.DoubleTapRightLabel}" /><ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding KeyFunctionsSupported}" ItemsSource="{Binding TouchActions}" SelectedItem="{Binding RightDoubleTap, Mode=TwoWay}" /></Grid>
+                            <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
+                            <Grid Margin="0,8" ColumnDefinitions="*,220" ColumnSpacing="20"><TextBlock VerticalAlignment="Center" Text="{Binding Text.PressHoldLeftLabel}" /><ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding KeyFunctionsSupported}" ItemsSource="{Binding TouchActions}" SelectedItem="{Binding LeftLongPress, Mode=TwoWay}" /></Grid>
+                            <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
+                            <Grid Margin="0,8" ColumnDefinitions="*,220" ColumnSpacing="20"><TextBlock VerticalAlignment="Center" Text="{Binding Text.PressHoldRightLabel}" /><ComboBox Grid.Column="1" HorizontalAlignment="Stretch" IsEnabled="{Binding KeyFunctionsSupported}" ItemsSource="{Binding TouchActions}" SelectedItem="{Binding RightLongPress, Mode=TwoWay}" /></Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="18" IsVisible="{Binding IsN70Model}">
+                        <Border Classes="CompactGlassCard">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel><TextBlock Classes="CardTitle" Text="{Binding Text.WearDetectionTitle}" /><TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.WearDetectionCaption}" /></StackPanel>
+                                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OffContent="" OnContent="" IsChecked="{Binding WearDetection, Mode=TwoWay}" />
+                            </Grid>
+                        </Border>
+                        <Border Grid.Column="1" Classes="CompactGlassCard">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel><TextBlock Classes="CardTitle" Text="{Binding Text.SleepModeTitle}" /><TextBlock Margin="0,4,0,0" Classes="Caption" Text="{Binding Text.SleepModeCaption}" /></StackPanel>
+                                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OffContent="" OnContent="" IsChecked="{Binding SleepModeEnabled, Mode=TwoWay}" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- CONNECTION -->
+            <ScrollViewer IsVisible="{Binding IsConnectionSection}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="960" Margin="38,28,38,44" HorizontalAlignment="Stretch" Spacing="20">
+                    <StackPanel>
+                        <TextBlock Classes="SectionTitle" Text="{Binding Text.ConnectionTitle}" />
+                        <TextBlock Margin="0,5,0,0" Foreground="{StaticResource OpenQCYMutedBrush}" Text="{Binding Text.ConnectionSubtitle}" />
+                    </StackPanel>
+
+                    <Border Classes="GlassCard">
+                        <StackPanel Spacing="16">
+                            <StackPanel Spacing="16" IsVisible="{Binding IsN70Model}">
+                                <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Classes="CardTitle" Text="{Binding Text.MultipointTitle}" /><TextBlock Classes="Caption" Text="{Binding Text.MultipointConnectionCaption}" /></StackPanel><ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OffContent="" OnContent="" IsChecked="{Binding MultipointEnabled, Mode=TwoWay}" /></Grid>
+                                <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
+                            </StackPanel>
+                            <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Classes="CardTitle" Text="{Binding Text.ReapplyAutomaticallyTitle}" /><TextBlock Classes="Caption" Text="{Binding Text.ReapplyAutomaticallyCaption}" /></StackPanel><ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OffContent="" OnContent="" IsChecked="{Binding AutoApplyEnabled, Mode=TwoWay}" /></Grid>
+                            <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
+                            <Grid ColumnDefinitions="*,190" IsVisible="{Binding IsN70Model}"><StackPanel><TextBlock Classes="CardTitle" Text="{Binding Text.AutoPowerOffTitle}" /><TextBlock Classes="Caption" Text="{Binding Text.AutoPowerOffCaption}" /></StackPanel><ComboBox Grid.Column="1" HorizontalAlignment="Stretch" ItemsSource="{Binding DisconnectTimeouts}" SelectedItem="{Binding DisconnectTimeout, Mode=TwoWay}" /></Grid>
+                            <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" IsVisible="{Binding IsN70Model}" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.ControlChannelTitle}" />
+                                    <TextBlock Classes="Caption" Text="{Binding Text.ControlChannelCaption}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal" Spacing="8">
+                                    <Button Command="{Binding DiscoverDevicesCommand}" IsEnabled="{Binding IsNotBusy}" Content="{Binding Text.ConnectRefreshButton}" />
+                                    <Button Command="{Binding DisconnectDeviceCommand}" Content="{Binding Text.DisconnectButton}" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Expander
+                        HorizontalAlignment="Stretch"
+                        HorizontalContentAlignment="Stretch"
+                        Background="{StaticResource OpenQCYCardBrush}"
+                        BorderBrush="{StaticResource OpenQCYStrokeBrush}"
+                        CornerRadius="20"
+                        Header="{Binding Text.ProtocolDiagnosticsHeader}">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <TextBlock VerticalAlignment="Center" Classes="Caption" Text="{Binding Text.ProtocolDiagnosticsCaption}" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                    <Button Click="CopyProtocolLog_Click" Content="{Binding Text.CopyLogButton}" />
+                                    <Button Command="{Binding ClearProtocolLogCommand}" Content="{Binding Text.ClearButton}" />
+                                </StackPanel>
+                            </Grid>
+                            <Border Padding="12" Background="#22000000" BorderBrush="{StaticResource OpenQCYStrokeBrush}" BorderThickness="1" CornerRadius="12">
+                                <ScrollViewer MaxHeight="220" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                                    <SelectableTextBlock
+                                        FontFamily="Cascadia Mono, JetBrains Mono, DejaVu Sans Mono, monospace"
+                                        FontSize="12"
+                                        Foreground="{StaticResource OpenQCYMutedBrush}"
+                                        Text="{Binding ProtocolLogText}" />
+                                </ScrollViewer>
+                            </Border>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- GENERAL -->
+            <ScrollViewer IsVisible="{Binding IsGeneralSection}" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="960" Margin="38,28,38,44" HorizontalAlignment="Stretch" Spacing="20">
+                    <StackPanel>
+                        <TextBlock Classes="SectionTitle" Text="{Binding Text.GeneralTitle}" />
+                        <TextBlock Margin="0,5,0,0" Foreground="{StaticResource OpenQCYMutedBrush}" Text="{Binding Text.GeneralSubtitle}" />
+                    </StackPanel>
+
+                    <Border Classes="GlassCard">
+                        <StackPanel Spacing="16">
+                            <Grid ColumnDefinitions="*,220" ColumnSpacing="20">
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.LanguageTitle}" />
+                                    <TextBlock Classes="Caption" Text="{Binding Text.LanguageCaption}" />
+                                </StackPanel>
+                                <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Center" ItemsSource="{Binding LanguageOptions}" SelectedItem="{Binding SelectedLanguageOption, Mode=TwoWay}" />
+                            </Grid>
+                            <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.LocalProfileTitle}" />
+                                    <TextBlock Classes="Caption" Text="{Binding Text.LocalProfileCaption}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" VerticalAlignment="Center" Command="{Binding SaveProfileCommand}" Content="{Binding Text.SaveNowButton}" />
+                            </Grid>
+                            <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.ReapplyOnConnectionTitle}" />
+                                    <TextBlock Classes="Caption" Text="{Binding Text.ReapplyOnConnectionCaption}" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OffContent="" OnContent="" IsChecked="{Binding AutoApplyEnabled, Mode=TwoWay}" />
+                            </Grid>
+                            <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel>
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.RunAtStartupTitle}" />
+                                    <TextBlock Classes="Caption" Text="{Binding StartupStatus}" />
+                                </StackPanel>
+                                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center" OffContent="" OnContent="" IsChecked="{Binding RunAtStartupEnabled, Mode=TwoWay}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Classes="CompactGlassCard">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="20">
+                            <Border Width="52" Height="52" Background="{StaticResource OpenQCYAccentStrongBrush}" CornerRadius="17">
+                                <PathIcon Data="{StaticResource IconHeadphones}" Width="24" Height="24" Foreground="#FF07110D" />
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock FontSize="17" FontWeight="SemiBold" Text="OpenQCY Desktop · Linux" />
+                                <TextBlock Classes="Caption" Text="{Binding Text.AboutFooter}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Gesture Bottom Sheet -->
+            <Grid x:Name="GestureSheet" IsVisible="False">
+                <Border Background="#99000000" PointerPressed="GestureSheetBackdrop_Pressed" />
+                <Border
+                    MaxWidth="960"
+                    MaxHeight="520"
+                    Margin="38,0"
+                    VerticalAlignment="Bottom"
+                    Background="{StaticResource OpenQCYBackgroundBrush}"
+                    BorderBrush="{StaticResource OpenQCYStrokeBrush}"
+                    BorderThickness="1,1,1,0"
+                    CornerRadius="24,24,0,0">
+                    <Grid Margin="10,8,10,18" RowDefinitions="Auto,*">
+                        <Grid Height="56">
+                            <Button
+                                Width="42"
+                                Height="42"
+                                Padding="0"
+                                HorizontalAlignment="Left"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Click="GestureSheetBack_Click"
+                                CornerRadius="21">
+                                <PathIcon Data="{StaticResource IconBack}" Width="16" Height="16" />
+                            </Button>
+                            <TextBlock x:Name="GestureSheetTitle" HorizontalAlignment="Center" VerticalAlignment="Center" Classes="CardTitle" FontSize="18" />
+                        </Grid>
+                        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="GestureSheetOptions" Margin="8,0" Spacing="2" />
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</Window>

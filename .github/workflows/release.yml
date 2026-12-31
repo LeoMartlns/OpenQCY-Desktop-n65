@@ -9,7 +9,7 @@ on:
       version:
         description: "Semantic version without the v prefix"
         required: true
-        default: "0.4.0"
+        default: "0.5.0"
 
 permissions:
   contents: write
@@ -56,48 +56,147 @@ jobs:
         shell: pwsh
         run: ./scripts/build-installer.ps1 -Version "${{ steps.version.outputs.value }}"
 
-      - name: Package release files
+      - name: Stage Windows release assets
         shell: pwsh
         run: |
-          $zipPath = Join-Path $PWD 'artifacts\OpenQCY-Desktop-win-x64.zip'
+          $stageDir = Join-Path $PWD 'artifacts\release-windows'
+          New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+          $zipPath = Join-Path $stageDir 'OpenQCY-Desktop-win-x64.zip'
           Compress-Archive -Path 'artifacts\publish\*' -DestinationPath $zipPath -CompressionLevel Optimal
+          Copy-Item -LiteralPath 'artifacts\installer\OpenQCY-Desktop-Setup.exe' -Destination $stageDir
 
-          $releaseFiles = @(
-            'artifacts\installer\OpenQCY-Desktop-Setup.exe',
-            'artifacts\OpenQCY-Desktop-win-x64.zip'
-          )
-          $checksums = foreach ($file in $releaseFiles) {
-            $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $([IO.Path]::GetFileName($file))"
-          }
-          $checksumPath = Join-Path $PWD 'artifacts\SHA256SUMS.txt'
-          [IO.File]::WriteAllLines($checksumPath, $checksums, [Text.UTF8Encoding]::new($false))
+      - name: Upload Windows release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-windows
+          path: artifacts/release-windows
 
-      - name: Upload release bundle
+  linux-x64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve version
+        id: version
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version must use MAJOR.MINOR.PATCH: $VERSION" >&2
+            exit 1
+          fi
+
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore Linux tests
+        run: dotnet restore tests/Linux/OpenQCY.Linux.Tests.csproj
+
+      - name: Run Linux unit tests
+        run: dotnet test tests/Linux/OpenQCY.Linux.Tests.csproj -c Release --no-restore
+
+      - name: Restore Linux desktop app
+        run: dotnet restore Linux/OpenQCY.Linux.csproj -r linux-x64
+
+      - name: Publish self-contained Linux x64 app
+        run: dotnet publish Linux/OpenQCY.Linux.csproj -c Release -r linux-x64 --self-contained true -p:Version="${{ steps.version.outputs.value }}" --no-restore -o artifacts/publish-linux
+
+      - name: Build Debian .deb package
+        run: |
+          chmod +x Linux/packaging/build-deb.sh
+          ./Linux/packaging/build-deb.sh \
+            --version "${{ steps.version.outputs.value }}" \
+            --publish-dir artifacts/publish-linux \
+            --output-dir artifacts/deb
+
+      - name: Verify .deb installation and headless UI smoke test
+        run: |
+          DEB_FILE="./artifacts/deb/openqcy-desktop_${{ steps.version.outputs.value }}_amd64.deb"
+          sudo apt-get update
+          sudo apt-get install -y xvfb "$DEB_FILE"
+          dpkg -s openqcy-desktop
+          xvfb-run -a /usr/bin/openqcy-desktop --smoke-test
+
+      - name: Stage Linux release assets
+        run: |
+          mkdir -p artifacts/release-linux
+          cp "artifacts/deb/openqcy-desktop_${{ steps.version.outputs.value }}_amd64.deb" artifacts/release-linux/
+          tar -C artifacts/publish-linux -czf artifacts/release-linux/OpenQCY-Desktop-linux-x64.tar.gz .
+
+      - name: Upload Linux release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-linux
+          path: artifacts/release-linux
+
+  publish-release:
+    needs: [windows-x64, linux-x64]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Resolve version
+        id: version
+        run: |
+          if [[ "${{ github.ref_type }}" == "tag" ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="${{ inputs.version }}"
+          fi
+
+          echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Download Windows assets
+        uses: actions/download-artifact@v7
+        with:
+          name: release-windows
+          path: release-assets
+
+      - name: Download Linux assets
+        uses: actions/download-artifact@v7
+        with:
+          name: release-linux
+          path: release-assets
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          VERSION="${{ steps.version.outputs.value }}"
+          cd release-assets
+          ls -la
+          sha256sum \
+            "openqcy-desktop_${VERSION}_amd64.deb" \
+            "OpenQCY-Desktop-linux-x64.tar.gz" \
+            "OpenQCY-Desktop-Setup.exe" \
+            "OpenQCY-Desktop-win-x64.zip" \
+            > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload combined release bundle
         uses: actions/upload-artifact@v7
         with:
           name: OpenQCY-Desktop-${{ steps.version.outputs.value }}
-          path: |
-            artifacts/installer/OpenQCY-Desktop-Setup.exe
-            artifacts/OpenQCY-Desktop-win-x64.zip
-            artifacts/SHA256SUMS.txt
+          path: release-assets
 
       - name: Publish GitHub release
         if: github.ref_type == 'tag'
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $arguments = @(
-            'release',
-            'create',
-            "${{ github.ref_name }}",
-            'artifacts/installer/OpenQCY-Desktop-Setup.exe',
-            'artifacts/OpenQCY-Desktop-win-x64.zip',
-            'artifacts/SHA256SUMS.txt',
-            '--verify-tag',
-            '--title',
-            "OpenQCY Desktop ${{ github.ref_name }}",
-            '--generate-notes'
-          )
-          & gh @arguments
+          VERSION="${{ steps.version.outputs.value }}"
+          gh release create "${GITHUB_REF_NAME}" \
+            "release-assets/openqcy-desktop_${VERSION}_amd64.deb" \
+            "release-assets/OpenQCY-Desktop-linux-x64.tar.gz" \
+            "release-assets/OpenQCY-Desktop-Setup.exe" \
+            "release-assets/OpenQCY-Desktop-win-x64.zip" \
+            "release-assets/SHA256SUMS.txt" \
+            --verify-tag \
+            --title "OpenQCY Desktop ${GITHUB_REF_NAME}" \
+            --generate-notes

@@ -1,0 +1,158 @@
+<Window
+    x:Class="OpenQCY_Desktop.Linux.Views.TrayFlyoutWindow"
+    xmlns="https://github.com/avaloniaui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:OpenQCY_Desktop.Linux.ViewModels"
+    x:DataType="vm:LinuxMainViewModel"
+    Title="OpenQCY Quick Panel"
+    Width="400"
+    Height="500"
+    CanResize="False"
+    ShowInTaskbar="False"
+    SystemDecorations="None"
+    Topmost="True"
+    TransparencyLevelHint="Transparent"
+    Background="Transparent">
+
+    <Border
+        Background="#FF181E27"
+        BorderBrush="{StaticResource OpenQCYStrokeBrush}"
+        BorderThickness="1"
+        CornerRadius="22"
+        ClipToBounds="True">
+        <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="18" Spacing="14">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Orientation="Horizontal" Spacing="11">
+                        <Border Width="42" Height="42" Background="{StaticResource OpenQCYAccentStrongBrush}" CornerRadius="14">
+                            <PathIcon Data="{StaticResource IconHeadphones}" Width="20" Height="20" Foreground="#FF07110D" />
+                        </Border>
+                        <StackPanel MaxWidth="156" VerticalAlignment="Center">
+                            <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding DeviceName}" TextTrimming="CharacterEllipsis" />
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Ellipse Width="7" Height="7" Fill="{Binding ConnectionIndicatorBrush}" />
+                                <TextBlock Classes="Caption" Text="{Binding ConnectionStatus}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
+                        <Button Classes="SmallRoundIconButton" Command="{Binding DiscoverDevicesCommand}" IsEnabled="{Binding IsNotBusy}" ToolTip.Tip="{Binding Text.ConnectRefreshButton}">
+                            <PathIcon Data="{StaticResource IconRefresh}" Width="14" Height="14" />
+                        </Button>
+                        <Button Classes="SmallRoundIconButton" Click="OpenDesktop_Click" ToolTip.Tip="{Binding Text.TrayOpenSettingsTooltip}">
+                            <PathIcon Data="{StaticResource IconOpen}" Width="14" Height="14" />
+                        </Button>
+                        <Button Classes="SmallRoundIconButton" Click="Close_Click" ToolTip.Tip="{Binding Text.TrayClosePanelTooltip}">
+                            <PathIcon Data="{StaticResource IconClose}" Width="13" Height="13" />
+                        </Button>
+                        <Button Classes="SmallRoundIconButton" Click="Exit_Click" ToolTip.Tip="{Binding Text.TrayExitTooltip}">
+                            <PathIcon Data="{StaticResource IconPower}" Width="14" Height="14" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                    <Border Padding="10,8" Background="#0FFFFFFF" CornerRadius="14">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="Caption" Text="{Binding Text.BatteryLeft}" />
+                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding LeftBatteryDisplay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Padding="10,8" Background="#0FFFFFFF" CornerRadius="14">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="Caption" Text="{Binding Text.BatteryRight}" />
+                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding RightBatteryDisplay}" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Column="2" Padding="10,8" Background="#0FFFFFFF" CornerRadius="14">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="Caption" Text="{Binding Text.BatteryCase}" />
+                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="{Binding CaseBatteryDisplay}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <Border Padding="15" Background="#0FFFFFFF" CornerRadius="18">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="CardTitle" Text="{Binding Text.NoiseControlTitle}" />
+                        <ListBox
+                            Classes="OptionPills"
+                            ItemsSource="{Binding NoiseModes}"
+                            SelectedItem="{Binding SelectedNoiseMode, Mode=TwoWay}">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+                        <Border
+                            IsVisible="{Binding ShowCancellationModes}"
+                            Padding="10"
+                            Background="#0CFFFFFF"
+                            BorderBrush="#16FFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="12">
+                            <StackPanel Spacing="6">
+                                <TextBlock FontSize="11" FontWeight="SemiBold" Text="{Binding Text.CancellationModeTitle}" />
+                                <ListBox
+                                    Classes="OptionPills"
+                                    ItemsSource="{Binding NoiseCancellationModes}"
+                                    SelectedItem="{Binding SelectedNoiseCancellationMode, Mode=TwoWay}">
+                                    <ListBox.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ListBox.ItemsPanel>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                    <Border Padding="12" Background="#0FFFFFFF" CornerRadius="16" IsVisible="{Binding IsN65Model}">
+                        <StackPanel Spacing="8">
+                            <Grid>
+                                <Border Width="28" Height="28" HorizontalAlignment="Left" Background="#1C55A8FF" CornerRadius="9">
+                                    <PathIcon Data="{StaticResource IconEqualizer}" Width="14" Height="14" Foreground="{StaticResource OpenQCYBlueBrush}" />
+                                </Border>
+                                <ToggleSwitch HorizontalAlignment="Right" OffContent="" OnContent="" IsChecked="{Binding DynamicEqualizerEnabled, Mode=TwoWay}" />
+                            </Grid>
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Text.DynamicEqTitle}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Padding="12" Background="#0FFFFFFF" CornerRadius="16" IsVisible="{Binding IsN70Model}">
+                        <StackPanel Spacing="8">
+                            <Grid>
+                                <Border Width="28" Height="28" HorizontalAlignment="Left" Background="#1C55A8FF" CornerRadius="9">
+                                    <PathIcon Data="{StaticResource IconEar}" Width="14" Height="14" Foreground="{StaticResource OpenQCYBlueBrush}" />
+                                </Border>
+                                <ToggleSwitch HorizontalAlignment="Right" OffContent="" OnContent="" IsChecked="{Binding WearDetection, Mode=TwoWay}" />
+                            </Grid>
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Text.WearDetectionTitle}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="1" Padding="12" Background="#0FFFFFFF" CornerRadius="16">
+                        <StackPanel Spacing="8">
+                            <Grid>
+                                <Border Width="28" Height="28" HorizontalAlignment="Left" Background="#1CFFB35C" CornerRadius="9">
+                                    <PathIcon Data="{StaticResource IconGamepad}" Width="14" Height="14" Foreground="#FFFFB35C" />
+                                </Border>
+                                <ToggleSwitch HorizontalAlignment="Right" OffContent="" OnContent="" IsChecked="{Binding GameModeEnabled, Mode=TwoWay}" />
+                            </Grid>
+                            <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Text.GameModeTitle}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <StackPanel Spacing="4">
+                    <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource OpenQCYAccentBrush}" Text="{Binding Text.TrayValidatedFooter}" />
+                    <TextBlock MaxHeight="36" Classes="Caption" Text="{Binding SaveStatus}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Border>
+</Window>

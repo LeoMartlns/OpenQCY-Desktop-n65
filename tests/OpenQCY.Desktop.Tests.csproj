@@ -15,12 +15,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Bluetooth.Abstractions\OpenQCY.Bluetooth.Abstractions.csproj" />
     <ProjectReference Include="..\Bluetooth\OpenQCY.Bluetooth.csproj" />
     <ProjectReference Include="..\Device\OpenQCY.Device.csproj" />
     <ProjectReference Include="..\Protocol\OpenQCY.Protocol.csproj" />
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Remove="Linux\**\*.cs" />
     <Compile Include="..\Services\AppLanguage.cs" Link="Services\AppLanguage.cs" />
     <Compile Include="..\Services\DeviceProfile.cs" Link="Services\DeviceProfile.cs" />
     <Compile Include="..\Services\ProfileStore.cs" Link="Services\ProfileStore.cs" />

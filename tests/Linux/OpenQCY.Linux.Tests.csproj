@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.8.1" />
+    <PackageReference Include="MSTest.TestAdapter" Version="4.3.3" />
+    <PackageReference Include="MSTest.TestFramework" Version="4.3.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Bluetooth.Abstractions\OpenQCY.Bluetooth.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Bluetooth.Linux\OpenQCY.Bluetooth.Linux.csproj" />
+    <ProjectReference Include="..\..\Device\OpenQCY.Device.csproj" />
+    <ProjectReference Include="..\..\Protocol\OpenQCY.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Services\AppLanguage.cs" Link="Services\AppLanguage.cs" />
+    <Compile Include="..\..\Services\DeviceProfile.cs" Link="Services\DeviceProfile.cs" />
+    <Compile Include="..\..\Services\ProfileStore.cs" Link="Services\ProfileStore.cs" />
+    <Compile Include="..\..\Linux\Services\LinuxStartupService.cs" Link="Linux\LinuxStartupService.cs" />
+    <Compile Include="..\QcyPacketTests.cs" Link="Shared\QcyPacketTests.cs" />
+    <Compile Include="..\QcyN65Tests.cs" Link="Shared\QcyN65Tests.cs" />
+    <Compile Include="..\ProfileStoreMigrationTests.cs" Link="Shared\ProfileStoreMigrationTests.cs" />
+  </ItemGroup>
+</Project>
