@@ -287,8 +287,19 @@ internal sealed class BluezBluetoothDeviceConnection : IBluetoothDeviceConnectio
             static (Message message, object? _) => ReadPropertiesChanged(message),
             (Exception? exception, (string InterfaceName, Dictionary<string, VariantValue> Changed) value, object? _, object? _) =>
             {
-                if (exception is null &&
-                    value.InterfaceName == DeviceInterface &&
+                if (exception is not null)
+                {
+                    var wasConnected = _isConnected;
+                    _isConnected = false;
+                    if (wasConnected && Volatile.Read(ref _disposed) == 0)
+                    {
+                        Disconnected?.Invoke(this, EventArgs.Empty);
+                    }
+
+                    return;
+                }
+
+                if (value.InterfaceName == DeviceInterface &&
                     value.Changed.TryGetValue("Connected", out var connectedVal) &&
                     connectedVal.Type == VariantValueType.Bool &&
                     !connectedVal.GetBool())

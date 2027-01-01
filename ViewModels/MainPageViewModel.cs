@@ -91,6 +91,7 @@ public partial class MainPageViewModel : ObservableObject
     private bool _isAggregateBatteryReading;
     private DateTimeOffset _lastBatteryRefresh = DateTimeOffset.MinValue;
     private string _languagePreference = AppLanguage.Auto;
+    private bool _manualDisconnect;
     private bool _hasStarted;
     private bool _isLoading;
     private bool _isSynchronizingDevice;
@@ -118,24 +119,33 @@ public partial class MainPageViewModel : ObservableObject
             gesture.Changed += N65Gesture_Changed;
         }
 
-        LanguageOptions = BuildLanguageOptions();
-        SelectedLanguageOption = Text.LanguageOptionLabel(_languagePreference);
-        NoiseModes = BuildNoiseModes();
-        NoiseCancellationModes = BuildNoiseCancellationModes();
-        TouchActions = BuildTouchActions();
-        DisconnectTimeouts = BuildDisconnectTimeouts();
-        EqualizerPresets = BuildEqualizerPresets();
-        SelectedNoiseMode = Text.NoiseModeLabel("Noise cancellation");
-        SelectedNoiseCancellationMode = Text.NoiseCancellationModeLabel("Adaptive");
-        SelectedEqualizerPreset = Text.EqualizerPresetLabel("Default");
-        LeftDoubleTap = Text.TouchActionLabel("Play / pause");
-        RightDoubleTap = Text.TouchActionLabel("Next track");
-        LeftLongPress = Text.TouchActionLabel("Noise control");
-        RightLongPress = Text.TouchActionLabel("Voice assistant");
-        DisconnectTimeout = Text.DisconnectTimeoutLabel("Never");
-        ApplyIdleLocalizedTexts();
+        _isLoading = true;
+        try
+        {
+            LanguageOptions = BuildLanguageOptions();
+            SelectedLanguageOption = Text.LanguageOptionLabel(_languagePreference);
+            NoiseModes = BuildNoiseModes();
+            NoiseCancellationModes = BuildNoiseCancellationModes();
+            TouchActions = BuildTouchActions();
+            DisconnectTimeouts = BuildDisconnectTimeouts();
+            EqualizerPresets = BuildEqualizerPresets();
+            SelectedNoiseMode = Text.NoiseModeLabel("Noise cancellation");
+            SelectedNoiseCancellationMode = Text.NoiseCancellationModeLabel("Adaptive");
+            SelectedEqualizerPreset = Text.EqualizerPresetLabel("Default");
+            LeftDoubleTap = Text.TouchActionLabel("Play / pause");
+            RightDoubleTap = Text.TouchActionLabel("Next track");
+            LeftLongPress = Text.TouchActionLabel("Noise control");
+            RightLongPress = Text.TouchActionLabel("Voice assistant");
+            DisconnectTimeout = Text.DisconnectTimeoutLabel("Never");
+            ApplyIdleLocalizedTexts();
 
-        LoadCustomEqualizerBands(QcyN65Equalizer.FactoryTuning.Bands);
+            LoadCustomEqualizerBands(QcyN65Equalizer.FactoryTuning.Bands);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+
         LoadProfile();
         LoadStartupSetting();
     }
@@ -424,7 +434,11 @@ public partial class MainPageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private Task DiscoverDevicesAsync() => DiscoverDevicesCoreAsync(isScheduledReconnect: false);
+    private Task DiscoverDevicesAsync()
+    {
+        _manualDisconnect = false;
+        return DiscoverDevicesCoreAsync(isScheduledReconnect: false);
+    }
 
     private async Task DiscoverDevicesCoreAsync(bool isScheduledReconnect)
     {
@@ -558,7 +572,7 @@ public partial class MainPageViewModel : ObservableObject
 
             // On the first connection, or with a different model, keep the earbuds' settings instead of
             // overwriting them with the defaults.
-            var shouldReapply = desiredProfile.AutoApplyEnabled && !isFirstConnection && !modelChanged;
+            var shouldReapply = desiredProfile.AutoApplyEnabled && !isFirstConnection && !modelChanged && !isScheduledReconnect;
             if (shouldReapply)
             {
                 SaveStatus = T(
@@ -616,6 +630,7 @@ public partial class MainPageViewModel : ObservableObject
     [RelayCommand]
     private async Task DisconnectDeviceAsync()
     {
+        _manualDisconnect = true;
         await DisconnectCoreAsync(updateStatus: true, cancelReconnect: true);
     }
 
@@ -880,7 +895,7 @@ public partial class MainPageViewModel : ObservableObject
 
     partial void OnSelectedEqualizerPresetChanged(string value)
     {
-        if (string.IsNullOrEmpty(value) || _isUpdatingLanguage)
+        if (string.IsNullOrEmpty(value) || _isLoading || _isSynchronizingDevice || _isUpdatingLanguage)
         {
             return;
         }
@@ -1757,7 +1772,7 @@ public partial class MainPageViewModel : ObservableObject
 
     private void PersistEqualizerBand()
     {
-        if (!_isSynchronizingDevice && !_isUpdatingLanguage &&
+        if (!_isLoading && !_isSynchronizingDevice && !_isUpdatingLanguage &&
             CanonicalEqualizerPreset(SelectedEqualizerPreset) != "Custom")
         {
             SelectedEqualizerPreset = Text.EqualizerPresetLabel("Custom");
@@ -1872,7 +1887,12 @@ public partial class MainPageViewModel : ObservableObject
             return;
         }
 
-        await DiscoverDevicesAsync();
+        if (_manualDisconnect)
+        {
+            return;
+        }
+
+        await DiscoverDevicesCoreAsync(isScheduledReconnect: false);
     }
 
     private void RunWhenConnected(Func<QcyDeviceClient, Task> action, string successMessage)
@@ -1886,8 +1906,12 @@ public partial class MainPageViewModel : ObservableObject
     private bool CanSendToDevice =>
         !_isLoading && !_isSynchronizingDevice && !_isUpdatingLanguage && _deviceClient?.State.IsConnected == true;
 
-    private async Task RunDeviceActionAsync(Func<QcyDeviceClient, Task> action, string successMessage)
+    private async Task RunDeviceActionAsync(
+        Func<QcyDeviceClient, Task> action,
+        string successMessage,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var client = _deviceClient;
         if (client is null || !client.State.IsConnected)
         {
@@ -1899,6 +1923,10 @@ public partial class MainPageViewModel : ObservableObject
             SaveStatus = T("Sending to the earbuds…", "Enviando para os fones…");
             await action(client);
             SaveStatus = successMessage;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception)
         {
@@ -1920,9 +1948,11 @@ public partial class MainPageViewModel : ObservableObject
         try
         {
             await Task.Delay(300, cancellationToken);
+            var bands = GetCustomEqualizerBands();
             await RunDeviceActionAsync(
-                client => client.SetN65EqualizerAsync(GetCustomEqualizerBands(), cancellationToken),
-                T("Custom equalizer confirmed by the earbuds", "Equalizador personalizado confirmado pelos fones"));
+                client => client.SetN65EqualizerAsync(bands, cancellationToken),
+                T("Custom equalizer confirmed by the earbuds", "Equalizador personalizado confirmado pelos fones"),
+                cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -1936,7 +1966,8 @@ public partial class MainPageViewModel : ObservableObject
             await Task.Delay(350, cancellationToken);
             await RunDeviceActionAsync(
                 client => client.SetChannelBalanceAsync((byte)Math.Clamp(Math.Round(value), 0, 100), cancellationToken),
-                T("Channel balance confirmed by the earbuds", "Balanço de canais confirmado pelos fones"));
+                T("Channel balance confirmed by the earbuds", "Balanço de canais confirmado pelos fones"),
+                cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -1950,7 +1981,8 @@ public partial class MainPageViewModel : ObservableObject
             await Task.Delay(350, cancellationToken);
             await RunDeviceActionAsync(
                 client => client.SetPromptVolumeAsync(value, cancellationToken),
-                T("Prompt volume confirmed by the earbuds", "Volume dos avisos confirmado pelos fones"));
+                T("Prompt volume confirmed by the earbuds", "Volume dos avisos confirmado pelos fones"),
+                cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -2180,7 +2212,16 @@ public partial class MainPageViewModel : ObservableObject
             return;
         }
 
-        _profileStore.Save(CreateProfile());
+        try
+        {
+            _profileStore.Save(CreateProfile());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            SaveStatus = T(
+                "Could not save preferences to disk",
+                "Não foi possível salvar as preferências no disco");
+        }
     }
 
     private DeviceProfile CreateProfile() => new()
@@ -2252,6 +2293,18 @@ public partial class MainPageViewModel : ObservableObject
             RightLongPress = Text.TouchActionLabel(rightLongKey);
             DisconnectTimeout = Text.DisconnectTimeoutLabel(timeoutKey);
 
+            // Re-notify selected items after replacing ItemsSource so identical labels
+            // across languages (e.g. "Normal", "Pop", "Rock", "English") stay visually selected.
+            OnPropertyChanged(nameof(SelectedLanguageOption));
+            OnPropertyChanged(nameof(SelectedNoiseMode));
+            OnPropertyChanged(nameof(SelectedNoiseCancellationMode));
+            OnPropertyChanged(nameof(SelectedEqualizerPreset));
+            OnPropertyChanged(nameof(LeftDoubleTap));
+            OnPropertyChanged(nameof(RightDoubleTap));
+            OnPropertyChanged(nameof(LeftLongPress));
+            OnPropertyChanged(nameof(RightLongPress));
+            OnPropertyChanged(nameof(DisconnectTimeout));
+
             foreach (var gesture in N65Gestures)
             {
                 gesture.RefreshLanguage();
@@ -2268,7 +2321,7 @@ public partial class MainPageViewModel : ObservableObject
             OnPropertyChanged(nameof(SelectedEarbudGestures));
 
             ApplyIdleLocalizedTexts();
-            if (_deviceClient is not null)
+            if (_deviceClient is { State.IsConnected: true })
             {
                 UpdateCapabilities(_deviceClient.State);
             }
@@ -2313,9 +2366,14 @@ public partial class MainPageViewModel : ObservableObject
         }
         else if (!IsBusy && !IsReconnecting)
         {
-            DiscoveryStatus = T(
-                "Ready to find the QCY control channel",
-                "Pronto para encontrar o canal de controle QCY");
+            DiscoveryStatus = _manualDisconnect
+                ? T("Control connection closed", "Conexão de controle encerrada")
+                : T(
+                    "Ready to find the QCY control channel",
+                    "Pronto para encontrar o canal de controle QCY");
+            EqualizerCapabilityStatus = T(
+                "Availability checked on connection",
+                "Disponibilidade verificada ao conectar");
             BatteryStatus = HasBatteryReading
                 ? T(
                     "Showing the last reading received from the earbuds",
@@ -2328,9 +2386,6 @@ public partial class MainPageViewModel : ObservableObject
         if (!_hasStarted)
         {
             SaveStatus = T("Local preferences loaded", "Preferências locais carregadas");
-            EqualizerCapabilityStatus = T(
-                "Availability checked on connection",
-                "Disponibilidade verificada ao conectar");
         }
 
         if (_protocolLogEntries.Count == 0)

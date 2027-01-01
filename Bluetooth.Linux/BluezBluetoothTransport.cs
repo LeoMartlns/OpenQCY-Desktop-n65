@@ -18,6 +18,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
 
     private readonly SemaphoreSlim _connectionLock = new(1, 1);
     private Connection? _connection;
+    private int _disposed;
 
     public async Task<BluetoothBatteryInfo?> FindWindowsBatteryAsync(
         CancellationToken cancellationToken = default)
@@ -241,7 +242,19 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
 
     public ValueTask DisposeAsync()
     {
-        _connection?.Dispose();
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        try
+        {
+            _connection?.Dispose();
+        }
+        catch
+        {
+        }
+
         _connection = null;
         _connectionLock.Dispose();
         return ValueTask.CompletedTask;
@@ -249,6 +262,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
 
     private async Task<Connection> GetConnectionAsync(CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (_connection is not null)
         {
             return _connection;
@@ -257,6 +271,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         await _connectionLock.WaitAsync(cancellationToken);
         try
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (_connection is not null)
             {
                 return _connection;

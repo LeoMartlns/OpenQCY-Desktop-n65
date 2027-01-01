@@ -30,7 +30,7 @@ internal sealed class WindowsBluetoothDeviceConnection : IBluetoothDeviceConnect
     public string Name => string.IsNullOrWhiteSpace(_device.Name) ? "QCY device" : _device.Name;
     public ulong BluetoothAddress => _device.BluetoothAddress;
     public Guid ServiceUuid => _service.Uuid;
-    public bool IsConnected => _device.ConnectionStatus == BluetoothConnectionStatus.Connected;
+    public bool IsConnected => !_disposed && _device.ConnectionStatus == BluetoothConnectionStatus.Connected;
 
     public IReadOnlyCollection<GattCharacteristicInfo> Characteristics => _characteristics.Values
         .Select(characteristic => new GattCharacteristicInfo(
@@ -147,9 +147,31 @@ internal sealed class WindowsBluetoothDeviceConnection : IBluetoothDeviceConnect
         }
 
         _subscriptions.Clear();
-        _session.MaintainConnection = false;
-        _service.Dispose();
-        _device.Dispose();
+        try
+        {
+            _session.MaintainConnection = false;
+            _session.Dispose();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            _service.Dispose();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            _device.Dispose();
+        }
+        catch
+        {
+        }
+
         return ValueTask.CompletedTask;
     }
 

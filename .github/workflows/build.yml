@@ -44,7 +44,7 @@ jobs:
 
       - name: Build Windows installer
         shell: pwsh
-        run: ./scripts/build-installer.ps1 -Version 0.5.2 -SkipPublish
+        run: ./scripts/build-installer.ps1 -Version 0.5.3 -SkipPublish
 
       - name: Upload portable build
         uses: actions/upload-artifact@v7
@@ -78,17 +78,17 @@ jobs:
         run: dotnet restore Linux/OpenQCY.Linux.csproj -r linux-x64
 
       - name: Publish self-contained Linux x64 app
-        run: dotnet publish Linux/OpenQCY.Linux.csproj -c Release -r linux-x64 --self-contained true -p:Version=0.5.2 --no-restore -o artifacts/publish-linux
+        run: dotnet publish Linux/OpenQCY.Linux.csproj -c Release -r linux-x64 --self-contained true -p:Version=0.5.3 --no-restore -o artifacts/publish-linux
 
       - name: Build Debian .deb package
         run: |
           chmod +x Linux/packaging/build-deb.sh
-          ./Linux/packaging/build-deb.sh --version 0.5.2 --publish-dir artifacts/publish-linux --output-dir artifacts/deb
+          ./Linux/packaging/build-deb.sh --version 0.5.3 --publish-dir artifacts/publish-linux --output-dir artifacts/deb
 
       - name: Verify .deb installation and headless UI smoke test
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb ./artifacts/deb/openqcy-desktop_0.5.2_amd64.deb
+          sudo apt-get install -y xvfb ./artifacts/deb/openqcy-desktop_0.5.3_amd64.deb
           dpkg -s openqcy-desktop
           xvfb-run -a /usr/bin/openqcy-desktop --smoke-test
 
@@ -99,7 +99,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: OpenQCY-Desktop-linux-deb
-          path: artifacts/deb/openqcy-desktop_0.5.2_amd64.deb
+          path: artifacts/deb/openqcy-desktop_0.5.3_amd64.deb
 
       - name: Upload portable Linux tarball
         uses: actions/upload-artifact@v7

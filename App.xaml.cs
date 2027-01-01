@@ -48,16 +48,23 @@ public partial class App : Application
         {
             if (!isStartupLaunch)
             {
-                var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
-                Task.Run(() => mainInstance.RedirectActivationToAsync(activation).AsTask()).Wait();
+                try
+                {
+                    var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
+                    Task.Run(() => mainInstance.RedirectActivationToAsync(activation).AsTask())
+                        .Wait(TimeSpan.FromSeconds(3));
+                }
+                catch
+                {
+                }
             }
 
             Environment.Exit(0);
             return;
         }
 
-        Window = new MainWindow();
         DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+        Window = new MainWindow();
         mainInstance.Activated += (_, _) => DispatcherQueue.TryEnqueue(ShowMainWindow);
 
         if (isStartupLaunch && Window is MainWindow mainWindow)

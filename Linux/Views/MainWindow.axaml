@@ -540,7 +540,7 @@
                                     <Border BorderBrush="{StaticResource OpenQCYStrokeBrush}" BorderThickness="1" CornerRadius="24" />
                                     <Border BorderBrush="{StaticResource OpenQCYAccentStrongBrush}" BorderThickness="2" CornerRadius="24" IsVisible="{Binding IsLeftEarbudSelected}" />
                                     <StackPanel Margin="18" VerticalAlignment="Center" Spacing="16">
-                                        <ContentControl HorizontalAlignment="Center" ContentTemplate="{StaticResource EarbudIllustrationTemplate}" Focusable="False" />
+                                        <ContentControl HorizontalAlignment="Center" Content="Left" ContentTemplate="{StaticResource EarbudIllustrationTemplate}" Focusable="False" />
                                         <Grid HorizontalAlignment="Center">
                                             <Border Padding="22,8" Background="{StaticResource OpenQCYAccentStrongBrush}" CornerRadius="18" IsVisible="{Binding IsLeftEarbudSelected}">
                                                 <TextBlock FontWeight="SemiBold" Foreground="#FF07110D" Text="{Binding Text.LeftEarbudLabel}" />
@@ -566,7 +566,7 @@
                                     <Border BorderBrush="{StaticResource OpenQCYStrokeBrush}" BorderThickness="1" CornerRadius="24" />
                                     <Border BorderBrush="{StaticResource OpenQCYAccentStrongBrush}" BorderThickness="2" CornerRadius="24" IsVisible="{Binding IsRightEarbudSelected}" />
                                     <StackPanel Margin="18" VerticalAlignment="Center" Spacing="16">
-                                        <ContentControl HorizontalAlignment="Center" ContentTemplate="{StaticResource EarbudIllustrationTemplate}" Focusable="False" RenderTransformOrigin="50%,50%">
+                                        <ContentControl HorizontalAlignment="Center" Content="Right" ContentTemplate="{StaticResource EarbudIllustrationTemplate}" Focusable="False" RenderTransformOrigin="50%,50%">
                                             <ContentControl.RenderTransform>
                                                 <ScaleTransform ScaleX="-1" />
                                             </ContentControl.RenderTransform>

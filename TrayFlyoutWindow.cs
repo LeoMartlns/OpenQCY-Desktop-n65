@@ -96,6 +96,9 @@ public sealed class TrayFlyoutWindow : Window
     public void CloseForExit()
     {
         _isClosingForExit = true;
+        _isVisible = false;
+        _hasBeenActivated = false;
+        _lightDismissTimer.Stop();
         Close();
     }
 

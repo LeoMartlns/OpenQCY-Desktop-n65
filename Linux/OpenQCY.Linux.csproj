@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>OpenQCY.Desktop</AssemblyName>
     <RootNamespace>OpenQCY_Desktop.Linux</RootNamespace>
-    <Version>0.5.2</Version>
+    <Version>0.5.3</Version>
     <Product>OpenQCY Desktop</Product>
     <Company>OpenQCY Community</Company>
     <Authors>GiorgioRafael, MatheusFerreiraS, and OpenQCY contributors</Authors>
@@ -42,5 +42,6 @@
 
   <ItemGroup>
     <AvaloniaResource Include="..\Assets\AppIcon-v2.png" Link="Assets\AppIcon-v2.png" />
+    <InternalsVisibleTo Include="OpenQCY.Linux.Tests" />
   </ItemGroup>
 </Project>

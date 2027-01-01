@@ -50,14 +50,30 @@ public sealed class ProfileStore
 
     public void Save(DeviceProfile profile)
     {
-        var directory = Path.GetDirectoryName(_profilePath)!;
-        Directory.CreateDirectory(directory);
+        var directory = Path.GetDirectoryName(_profilePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var tempDirectory = string.IsNullOrEmpty(directory) ? "." : directory;
         var json = JsonSerializer.Serialize(profile, SerializerOptions);
-        var tempPath = Path.Combine(directory, $".profile.{Guid.NewGuid():N}.tmp");
+        var tempPath = Path.Combine(tempDirectory, $".profile.{Guid.NewGuid():N}.tmp");
         try
         {
             File.WriteAllText(tempPath, json);
-            File.Move(tempPath, _profilePath, overwrite: true);
+            for (var attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    File.Move(tempPath, _profilePath, overwrite: true);
+                    break;
+                }
+                catch (IOException) when (attempt < 2)
+                {
+                    Thread.Sleep(25 * (attempt + 1));
+                }
+            }
         }
         catch
         {

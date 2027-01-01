@@ -81,6 +81,7 @@ public partial class LinuxMainViewModel : ObservableObject
     private readonly IBluetoothTransport _bluetoothTransport;
     private readonly LinuxReconnectPolicy _reconnectPolicy = new();
     private readonly LinuxDiagnosticLog _diagnosticLog;
+    private readonly Action<Action> _dispatchToUi;
     private readonly SemaphoreSlim _onDemandConnectLock = new(1, 1);
     private readonly List<string> _protocolLogEntries = [];
     private BluezLeConfigStatus _bluezConfig;
@@ -105,6 +106,8 @@ public partial class LinuxMainViewModel : ObservableObject
     private bool _isAggregateBatteryReading;
     private DateTimeOffset _lastBatteryRefresh = DateTimeOffset.MinValue;
     private string _languagePreference = AppLanguage.Auto;
+    private Task? _activeDiscoveryTask;
+    private bool _manualDisconnect;
     private bool _hasStarted;
     private bool _isLoading;
     private bool _isSynchronizingDevice;
@@ -117,12 +120,14 @@ public partial class LinuxMainViewModel : ObservableObject
         IBluetoothTransport? transport = null,
         ProfileStore? profileStore = null,
         LinuxStartupService? startupService = null,
-        LinuxDiagnosticLog? diagnosticLog = null)
+        LinuxDiagnosticLog? diagnosticLog = null,
+        Action<Action>? dispatchToUi = null)
     {
         _bluetoothTransport = transport ?? new BluezBluetoothTransport();
         _profileStore = profileStore ?? new ProfileStore();
         _startupService = startupService ?? new LinuxStartupService();
         _diagnosticLog = diagnosticLog ?? new LinuxDiagnosticLog();
+        _dispatchToUi = dispatchToUi ?? DispatchOnAvaloniaUiThread;
         _bluezConfig = BluezConfigDiagnostics.InspectSystemConfig();
         _diagnosticLog.Info(
             $"OpenQCY Desktop Linux starting; BlueZ LE supervision timeout={_bluezConfig.EffectiveTimeoutMs}ms " +
@@ -145,24 +150,33 @@ public partial class LinuxMainViewModel : ObservableObject
             gesture.Changed += N65Gesture_Changed;
         }
 
-        LanguageOptions = BuildLanguageOptions();
-        SelectedLanguageOption = Text.LanguageOptionLabel(_languagePreference);
-        NoiseModes = BuildNoiseModes();
-        NoiseCancellationModes = BuildNoiseCancellationModes();
-        TouchActions = BuildTouchActions();
-        DisconnectTimeouts = BuildDisconnectTimeouts();
-        EqualizerPresets = BuildEqualizerPresets();
-        SelectedNoiseMode = Text.NoiseModeLabel("Noise cancellation");
-        SelectedNoiseCancellationMode = Text.NoiseCancellationModeLabel("Adaptive");
-        SelectedEqualizerPreset = Text.EqualizerPresetLabel("Default");
-        LeftDoubleTap = Text.TouchActionLabel("Play / pause");
-        RightDoubleTap = Text.TouchActionLabel("Next track");
-        LeftLongPress = Text.TouchActionLabel("Noise control");
-        RightLongPress = Text.TouchActionLabel("Voice assistant");
-        DisconnectTimeout = Text.DisconnectTimeoutLabel("Never");
-        ApplyIdleLocalizedTexts();
+        _isLoading = true;
+        try
+        {
+            LanguageOptions = BuildLanguageOptions();
+            SelectedLanguageOption = Text.LanguageOptionLabel(_languagePreference);
+            NoiseModes = BuildNoiseModes();
+            NoiseCancellationModes = BuildNoiseCancellationModes();
+            TouchActions = BuildTouchActions();
+            DisconnectTimeouts = BuildDisconnectTimeouts();
+            EqualizerPresets = BuildEqualizerPresets();
+            SelectedNoiseMode = Text.NoiseModeLabel("Noise cancellation");
+            SelectedNoiseCancellationMode = Text.NoiseCancellationModeLabel("Adaptive");
+            SelectedEqualizerPreset = Text.EqualizerPresetLabel("Default");
+            LeftDoubleTap = Text.TouchActionLabel("Play / pause");
+            RightDoubleTap = Text.TouchActionLabel("Next track");
+            LeftLongPress = Text.TouchActionLabel("Noise control");
+            RightLongPress = Text.TouchActionLabel("Voice assistant");
+            DisconnectTimeout = Text.DisconnectTimeoutLabel("Never");
+            ApplyIdleLocalizedTexts();
 
-        LoadCustomEqualizerBands(QcyN65Equalizer.FactoryTuning.Bands);
+            LoadCustomEqualizerBands(QcyN65Equalizer.FactoryTuning.Bands);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+
         LoadProfile();
         LoadStartupSetting();
     }
@@ -418,31 +432,46 @@ public partial class LinuxMainViewModel : ObservableObject
     [RelayCommand]
     private Task DiscoverDevicesAsync()
     {
+        _manualDisconnect = false;
         _reconnectPolicy.ResetForUserAction();
         return DiscoverDevicesCoreAsync(isScheduledReconnect: false, allowActiveScan: true);
     }
 
-    private async Task DiscoverDevicesCoreAsync(
+    private Task DiscoverDevicesCoreAsync(
         bool isScheduledReconnect,
         bool allowActiveScan = true,
         bool suppressAutoApply = false)
     {
         if (IsBusy)
         {
-            return;
+            return _activeDiscoveryTask ?? Task.CompletedTask;
         }
 
+        var task = DiscoverDevicesCoreInnerAsync(isScheduledReconnect, allowActiveScan, suppressAutoApply);
+        _activeDiscoveryTask = task;
+        return task;
+    }
+
+    private async Task DiscoverDevicesCoreInnerAsync(
+        bool isScheduledReconnect,
+        bool allowActiveScan,
+        bool suppressAutoApply)
+    {
         if (!isScheduledReconnect)
         {
             CancelPendingReconnect();
         }
 
         IsBusy = true;
+        var cancelPendingActions = !suppressAutoApply;
         var desiredProfile = CreateProfile();
         BluetoothBatteryInfo? systemBattery = null;
         try
         {
-            await DisconnectCoreAsync(updateStatus: false, cancelReconnect: !isScheduledReconnect);
+            await DisconnectCoreAsync(
+                updateStatus: false,
+                cancelReconnect: !isScheduledReconnect,
+                cancelPendingActions: cancelPendingActions);
             systemBattery = await _bluetoothTransport.FindWindowsBatteryAsync();
             if (systemBattery is not null)
             {
@@ -477,7 +506,7 @@ public partial class LinuxMainViewModel : ObservableObject
                 knownDevices.Insert(0, rememberedDevice);
             }
 
-            var (target, attemptedLiveHandshake) = await ConnectFirstAvailableAsync(knownDevices);
+            var (target, attemptedLiveHandshake) = await ConnectFirstAvailableAsync(knownDevices, cancelPendingActions);
             if (target is null && attemptedLiveHandshake)
             {
                 // The cached BLE device DID connect over GATT and dropped mid-handshake (e.g. 0x08 timeout).
@@ -516,7 +545,7 @@ public partial class LinuxMainViewModel : ObservableObject
                 var advertisedSupported = advertisedDevices
                     .Where(device => QcyUuids.IsSupported(device.VendorId))
                     .ToArray();
-                (target, _) = await ConnectFirstAvailableAsync(advertisedSupported);
+                (target, _) = await ConnectFirstAvailableAsync(advertisedSupported, cancelPendingActions);
                 if (target is null)
                 {
                     throw new InvalidOperationException(T(
@@ -561,7 +590,14 @@ public partial class LinuxMainViewModel : ObservableObject
                     "Bateria detectada pelo anúncio dos fones");
             }
 
-            ApplyDeviceState(_deviceClient!.State);
+            if (suppressAutoApply)
+            {
+                ApplyConnectionMetadata(_deviceClient!.State);
+            }
+            else
+            {
+                ApplyDeviceState(_deviceClient!.State);
+            }
 
             var pendingVerification = _pendingRestartVerification;
             _pendingRestartVerification = null;
@@ -617,7 +653,15 @@ public partial class LinuxMainViewModel : ObservableObject
                 return;
             }
 
-            ApplyDeviceState(_deviceClient.State);
+            if (suppressAutoApply)
+            {
+                ApplyConnectionMetadata(_deviceClient.State);
+            }
+            else
+            {
+                ApplyDeviceState(_deviceClient.State);
+            }
+
             if (_deviceClient.State.IsConnected)
             {
                 DiscoveryStatus = T(
@@ -639,7 +683,10 @@ public partial class LinuxMainViewModel : ObservableObject
         catch (Exception exception)
         {
             _diagnosticLog.Error("Discover/connect failed", exception);
-            await DisconnectCoreAsync(updateStatus: false, cancelReconnect: !isScheduledReconnect);
+            await DisconnectCoreAsync(
+                updateStatus: false,
+                cancelReconnect: !isScheduledReconnect,
+                cancelPendingActions: cancelPendingActions);
             ConnectionStatus = T("Control disconnected", "Controle desconectado");
             DiscoveryStatus = FriendlyError(exception);
             SaveStatus = T("Your preferences remain saved on this PC", "Suas preferências continuam salvas neste PC");
@@ -658,6 +705,7 @@ public partial class LinuxMainViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+            _activeDiscoveryTask = null;
             OnPropertyChanged(nameof(TrayToolTipText));
             TrayStateChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -666,7 +714,9 @@ public partial class LinuxMainViewModel : ObservableObject
     [RelayCommand]
     private async Task DisconnectDeviceAsync()
     {
-        await DisconnectCoreAsync(updateStatus: true, cancelReconnect: true);
+        _manualDisconnect = true;
+        _reconnectPolicy.ResetForUserAction();
+        await DisconnectCoreAsync(updateStatus: true, cancelReconnect: true, cancelPendingActions: true);
     }
 
     [RelayCommand]
@@ -688,8 +738,9 @@ public partial class LinuxMainViewModel : ObservableObject
             return;
         }
 
+        var profileToApply = CreateProfile();
         await RunDeviceActionAsync(
-            client => ApplyProfileToDeviceAsync(CreateProfile()),
+            client => ApplyProfileToDeviceAsync(profileToApply),
             T("Profile applied and confirmed by the earbuds", "Perfil aplicado e confirmado pelos fones"));
     }
 
@@ -707,8 +758,9 @@ public partial class LinuxMainViewModel : ObservableObject
         var canonicalPreset = CanonicalEqualizerPreset(SelectedEqualizerPreset);
         if (canonicalPreset == "Custom" && IsN65Model)
         {
+            var customBands = GetCustomEqualizerBands();
             await RunDeviceActionAsync(
-                client => client.SetN65EqualizerAsync(GetCustomEqualizerBands()),
+                client => client.SetN65EqualizerAsync(customBands),
                 T("Custom equalizer confirmed by the earbuds", "Equalizador personalizado confirmado pelos fones"));
             return;
         }
@@ -723,8 +775,9 @@ public partial class LinuxMainViewModel : ObservableObject
                 return;
             }
 
+            var bands = GetEqualizerBands();
             await RunDeviceActionAsync(
-                client => client.SetCustomEqualizerAsync(GetEqualizerBands()),
+                client => client.SetCustomEqualizerAsync(bands),
                 T("Custom equalizer confirmed by the earbuds", "Equalizador personalizado confirmado pelos fones"));
             return;
         }
@@ -927,7 +980,7 @@ public partial class LinuxMainViewModel : ObservableObject
 
     partial void OnSelectedEqualizerPresetChanged(string value)
     {
-        if (string.IsNullOrEmpty(value) || _isUpdatingLanguage)
+        if (string.IsNullOrEmpty(value) || _isLoading || _isSynchronizingDevice || _isUpdatingLanguage)
         {
             return;
         }
@@ -948,8 +1001,9 @@ public partial class LinuxMainViewModel : ObservableObject
         }
         else if (canonical == "Custom" && IsN65Model)
         {
+            var customBands = GetCustomEqualizerBands();
             RunWhenConnected(
-                client => client.SetN65EqualizerAsync(GetCustomEqualizerBands()),
+                client => client.SetN65EqualizerAsync(customBands),
                 T("Custom equalizer confirmed by the earbuds", "Equalizador personalizado confirmado pelos fones"));
         }
     }
@@ -1375,15 +1429,18 @@ public partial class LinuxMainViewModel : ObservableObject
         }
     }
 
-    private void DeviceClient_StateChanged(object? sender, QcyDeviceState state)
+    private void DeviceClient_StateChanged(object? sender, QcyDeviceState state) =>
+        _dispatchToUi(() => HandleDeviceState(state));
+
+    private static void DispatchOnAvaloniaUiThread(Action action)
     {
         if (Dispatcher.UIThread.CheckAccess())
         {
-            HandleDeviceState(state);
+            action();
         }
         else
         {
-            Dispatcher.UIThread.Post(() => HandleDeviceState(state));
+            Dispatcher.UIThread.Post(action);
         }
     }
 
@@ -1535,6 +1592,43 @@ public partial class LinuxMainViewModel : ObservableObject
                 IsReconnecting = false;
             }
         }
+    }
+
+    private void ApplyConnectionMetadata(QcyDeviceState state)
+    {
+        _isSynchronizingDevice = true;
+        try
+        {
+            IsDeviceConnected = state.IsConnected;
+            ConnectionStatus = state.IsConnected
+                ? T("QCY control connected", "Controle QCY conectado")
+                : T("Control disconnected", "Controle desconectado");
+            DeviceName = state.DeviceName;
+            FirmwareVersion = state.FirmwareVersion ?? "—";
+            if (state.Battery.Left.HasValue || state.Battery.Right.HasValue || state.Battery.Case.HasValue)
+            {
+                _isAggregateBatteryReading = false;
+            }
+
+            LeftBattery = state.Battery.Left ?? LeftBattery;
+            RightBattery = state.Battery.Right ?? RightBattery;
+            CaseBattery = state.Battery.Case ?? CaseBattery;
+            UpdateBatteryDisplays();
+            if (state.Battery.Left.HasValue || state.Battery.Right.HasValue || state.Battery.Case.HasValue)
+            {
+                BatteryStatus = T(
+                    "Updates automatically while the control channel is connected",
+                    "Atualiza automaticamente enquanto o canal de controle estiver conectado");
+            }
+
+            WearDetectionSupported = state.WearDetectionProtocol != QcyWearDetectionProtocol.Unknown;
+        }
+        finally
+        {
+            _isSynchronizingDevice = false;
+        }
+
+        UpdateCapabilities(state);
     }
 
     private void ApplyDeviceState(QcyDeviceState state)
@@ -1763,8 +1857,9 @@ public partial class LinuxMainViewModel : ObservableObject
         }
 
         Save();
+        var profileToApply = CreateProfile();
         RunWhenConnected(
-            client => client.SetKeyFunctionsAsync(BuildKeyFunctionMap(CreateProfile(), client.State.KeyFunctions)),
+            client => client.SetKeyFunctionsAsync(BuildKeyFunctionMap(profileToApply, client.State.KeyFunctions)),
             T("Gestures confirmed by the earbuds", "Gestos confirmados pelos fones"));
     }
 
@@ -1877,7 +1972,7 @@ public partial class LinuxMainViewModel : ObservableObject
 
     private void PersistEqualizerBand()
     {
-        if (!_isSynchronizingDevice && !_isUpdatingLanguage &&
+        if (!_isLoading && !_isSynchronizingDevice && !_isUpdatingLanguage &&
             CanonicalEqualizerPreset(SelectedEqualizerPreset) != "Custom")
         {
             SelectedEqualizerPreset = Text.EqualizerPresetLabel("Custom");
@@ -1913,6 +2008,11 @@ public partial class LinuxMainViewModel : ObservableObject
         CancellationToken cancellationToken)
     {
         var client = await EnsureConnectedForActionAsync();
+        if (version != Volatile.Read(ref _noiseControlRequestVersion) || cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
         if (client is null || !client.State.IsConnected)
         {
             if (version == Volatile.Read(ref _noiseControlRequestVersion))
@@ -2017,7 +2117,7 @@ public partial class LinuxMainViewModel : ObservableObject
         {
         }
 
-        if (!_reconnectPolicy.CanRunBackgroundAutoReconnect(DateTimeOffset.UtcNow))
+        if (_manualDisconnect || !_reconnectPolicy.CanRunBackgroundAutoReconnect(DateTimeOffset.UtcNow))
         {
             return;
         }
@@ -2065,12 +2165,29 @@ public partial class LinuxMainViewModel : ObservableObject
                 return _deviceClient;
             }
 
+            if (_activeDiscoveryTask is { } activeTask)
+            {
+                try
+                {
+                    await activeTask;
+                }
+                catch
+                {
+                }
+
+                if (_deviceClient?.State.IsConnected == true)
+                {
+                    return _deviceClient;
+                }
+            }
+
             _diagnosticLog.Info("Reconnecting on demand to apply user action.");
+            _manualDisconnect = false;
             _reconnectPolicy.ResetForUserAction();
             SaveStatus = T("Reconnecting to send change…", "Reconectando para enviar alteração…");
             await DiscoverDevicesCoreAsync(
                 isScheduledReconnect: false,
-                allowActiveScan: false,
+                allowActiveScan: true,
                 suppressAutoApply: true);
             return _deviceClient?.State.IsConnected == true ? _deviceClient : null;
         }
@@ -2080,9 +2197,13 @@ public partial class LinuxMainViewModel : ObservableObject
         }
     }
 
-    private async Task RunDeviceActionAsync(Func<QcyDeviceClient, Task> action, string successMessage)
+    private async Task RunDeviceActionAsync(
+        Func<QcyDeviceClient, Task> action,
+        string successMessage,
+        CancellationToken cancellationToken = default)
     {
         var client = await EnsureConnectedForActionAsync();
+        cancellationToken.ThrowIfCancellationRequested();
         if (client is null || !client.State.IsConnected)
         {
             _pendingRestartVerification = null;
@@ -2097,6 +2218,10 @@ public partial class LinuxMainViewModel : ObservableObject
             SaveStatus = T("Sending to the earbuds…", "Enviando para os fones…");
             await action(client);
             SaveStatus = successMessage;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception exception)
         {
@@ -2119,9 +2244,11 @@ public partial class LinuxMainViewModel : ObservableObject
         try
         {
             await Task.Delay(300, cancellationToken);
+            var bands = GetCustomEqualizerBands();
             await RunDeviceActionAsync(
-                client => client.SetN65EqualizerAsync(GetCustomEqualizerBands(), cancellationToken),
-                T("Custom equalizer confirmed by the earbuds", "Equalizador personalizado confirmado pelos fones"));
+                client => client.SetN65EqualizerAsync(bands, cancellationToken),
+                T("Custom equalizer confirmed by the earbuds", "Equalizador personalizado confirmado pelos fones"),
+                cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -2135,7 +2262,8 @@ public partial class LinuxMainViewModel : ObservableObject
             await Task.Delay(350, cancellationToken);
             await RunDeviceActionAsync(
                 client => client.SetChannelBalanceAsync((byte)Math.Clamp(Math.Round(value), 0, 100), cancellationToken),
-                T("Channel balance confirmed by the earbuds", "Balanço de canais confirmado pelos fones"));
+                T("Channel balance confirmed by the earbuds", "Balanço de canais confirmado pelos fones"),
+                cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -2149,7 +2277,8 @@ public partial class LinuxMainViewModel : ObservableObject
             await Task.Delay(350, cancellationToken);
             await RunDeviceActionAsync(
                 client => client.SetPromptVolumeAsync(value, cancellationToken),
-                T("Prompt volume confirmed by the earbuds", "Volume dos avisos confirmado pelos fones"));
+                T("Prompt volume confirmed by the earbuds", "Volume dos avisos confirmado pelos fones"),
+                cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -2157,7 +2286,8 @@ public partial class LinuxMainViewModel : ObservableObject
     }
 
     private async Task<(BluetoothDeviceInfo? Device, bool AttemptedLiveHandshake)> ConnectFirstAvailableAsync(
-        IEnumerable<BluetoothDeviceInfo> candidates)
+        IEnumerable<BluetoothDeviceInfo> candidates,
+        bool cancelPendingActions = true)
     {
         var attemptedLiveHandshake = false;
         foreach (var candidate in candidates.DistinctBy(device =>
@@ -2186,7 +2316,10 @@ public partial class LinuxMainViewModel : ObservableObject
                     connectedGatt
                         ? $"GATT handshake failed after connect ({candidate.Name}): {exception.Message}"
                         : $"Candidate connect skipped ({candidate.Name}): {exception.Message}");
-                await DisconnectCoreAsync(updateStatus: false, cancelReconnect: false);
+                await DisconnectCoreAsync(
+                    updateStatus: false,
+                    cancelReconnect: false,
+                    cancelPendingActions: cancelPendingActions);
             }
         }
 
@@ -2246,28 +2379,27 @@ public partial class LinuxMainViewModel : ObservableObject
             ProtocolLogText = string.Join(Environment.NewLine, _protocolLogEntries);
         }
 
-        if (Dispatcher.UIThread.CheckAccess())
-        {
-            Append();
-        }
-        else
-        {
-            Dispatcher.UIThread.Post(Append);
-        }
+        _dispatchToUi(Append);
     }
 
-    private async Task DisconnectCoreAsync(bool updateStatus, bool cancelReconnect = false)
+    private async Task DisconnectCoreAsync(
+        bool updateStatus,
+        bool cancelReconnect = false,
+        bool cancelPendingActions = true)
     {
         if (cancelReconnect)
         {
             CancelPendingReconnect();
         }
 
-        _promptVolumeDebounce?.Cancel();
-        _channelBalanceDebounce?.Cancel();
-        _customEqualizerDebounce?.Cancel();
-        _noiseControlCancellation?.Cancel();
-        _pendingNoiseControl = null;
+        if (cancelPendingActions)
+        {
+            _promptVolumeDebounce?.Cancel();
+            _channelBalanceDebounce?.Cancel();
+            _customEqualizerDebounce?.Cancel();
+            _noiseControlCancellation?.Cancel();
+            _pendingNoiseControl = null;
+        }
         if (_deviceClient is not null)
         {
             _deviceClient.StateChanged -= DeviceClient_StateChanged;
@@ -2384,7 +2516,17 @@ public partial class LinuxMainViewModel : ObservableObject
             return;
         }
 
-        _profileStore.Save(CreateProfile());
+        try
+        {
+            _profileStore.Save(CreateProfile());
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _diagnosticLog.Warn($"Failed to persist local profile: {exception.Message}");
+            SaveStatus = T(
+                "Could not save preferences to disk",
+                "Não foi possível salvar as preferências no disco");
+        }
     }
 
     private DeviceProfile CreateProfile() => new()
@@ -2456,6 +2598,18 @@ public partial class LinuxMainViewModel : ObservableObject
             RightLongPress = Text.TouchActionLabel(rightLongKey);
             DisconnectTimeout = Text.DisconnectTimeoutLabel(timeoutKey);
 
+            // Re-notify selected items after replacing ItemsSource so identical labels
+            // across languages (e.g. "Normal", "Pop", "Rock", "English") stay visually selected.
+            OnPropertyChanged(nameof(SelectedLanguageOption));
+            OnPropertyChanged(nameof(SelectedNoiseMode));
+            OnPropertyChanged(nameof(SelectedNoiseCancellationMode));
+            OnPropertyChanged(nameof(SelectedEqualizerPreset));
+            OnPropertyChanged(nameof(LeftDoubleTap));
+            OnPropertyChanged(nameof(RightDoubleTap));
+            OnPropertyChanged(nameof(LeftLongPress));
+            OnPropertyChanged(nameof(RightLongPress));
+            OnPropertyChanged(nameof(DisconnectTimeout));
+
             foreach (var gesture in N65Gestures)
             {
                 gesture.RefreshLanguage();
@@ -2524,9 +2678,14 @@ public partial class LinuxMainViewModel : ObservableObject
             }
             else
             {
-                DiscoveryStatus = T(
-                    "Ready to find the QCY control channel",
-                    "Pronto para encontrar o canal de controle QCY");
+                DiscoveryStatus = _manualDisconnect
+                    ? T("Control connection closed", "Conexão de controle encerrada")
+                    : T(
+                        "Ready to find the QCY control channel",
+                        "Pronto para encontrar o canal de controle QCY");
+                EqualizerCapabilityStatus = T(
+                    "Availability checked on connection",
+                    "Disponibilidade verificada ao conectar");
             }
 
             BatteryStatus = HasBatteryReading
@@ -2541,9 +2700,6 @@ public partial class LinuxMainViewModel : ObservableObject
         if (!_hasStarted)
         {
             SaveStatus = T("Local preferences loaded", "Preferências locais carregadas");
-            EqualizerCapabilityStatus = T(
-                "Availability checked on connection",
-                "Disponibilidade verificada ao conectar");
         }
 
         if (_protocolLogEntries.Count == 0)

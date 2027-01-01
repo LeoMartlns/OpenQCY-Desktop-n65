@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="0.5.2"
+VERSION="0.5.3"
 PUBLISH_DIR=""
 OUTPUT_DIR=""
 ARCH="amd64"
