@@ -10,9 +10,9 @@
 [![Baixar para Linux (.deb)](https://img.shields.io/badge/Baixar-Linux_amd64_.deb-25c98b?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest)
 
 - **Windows 11 (x64):** Baixe e execute `OpenQCY-Desktop-Setup.exe` (autocontido, para o usuário atual, sem precisar do runtime .NET ou administrador) ou use o [ZIP portátil](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-win-x64.zip).
-- **Linux (Ubuntu / Debian / Mint / Pop!_OS amd64):** Baixe o arquivo `openqcy-desktop_0.5.0_amd64.deb` em [Releases](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest) e instale com:
+- **Linux (Ubuntu / Debian / Mint / Pop!_OS amd64):** Baixe o arquivo `openqcy-desktop_0.5.1_amd64.deb` em [Releases](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest) e instale com:
   ```bash
-  sudo apt install ./openqcy-desktop_0.5.0_amd64.deb
+  sudo apt install ./openqcy-desktop_0.5.1_amd64.deb
   ```
   Também disponibilizamos o [pacote portátil Linux (.tar.gz)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-linux-x64.tar.gz) em cada release.
 
@@ -99,6 +99,14 @@ No Linux você também pode rodar o diagnóstico CLI via BlueZ diretamente:
 openqcy-desktop --probe
 openqcy-desktop --probe --game-mode on
 ```
+
+> [!TIP]
+> **Dica de estabilidade BLE no Linux (adaptadores MediaTek / combo Wi-Fi+BT):** O kernel Linux usa por padrão um timeout de supervisão BLE muito curto (**420 ms**, contra 4–5 s no Windows/Android). Se o canal BLE de controle cair com `Connection Timeout (0x08)` enquanto o áudio A2DP toca, o OpenQCY pausa automaticamente as reconexões em segundo plano e reconecta sob demanda ao clicar em qualquer controle — e você pode eliminar o timeout de 420 ms no sistema adicionando no `/etc/bluetooth/main.conf`:
+> ```ini
+> [LE]
+> ConnectionSupervisionTimeout=400
+> ```
+> Depois reinicie o serviço: `sudo systemctl restart bluetooth`. Os logs de diagnóstico (sem endereços MAC) ficam salvos em `~/.config/openqcy-desktop/app.log`.
 
 O GitHub Actions gera todas as distribuições (Windows e Linux) automaticamente. Enviar uma tag semântica como `v0.5.0` publica o `.deb`, o `.tar.gz` portátil Linux, o instalador Windows, o ZIP portátil Windows e o `SHA256SUMS.txt` no GitHub Releases. Consulte o [guia de lançamento](docs/releasing.md), a [arquitetura](docs/architecture.md), a [pesquisa do protocolo](docs/protocol-research.md) e a [linha de base de desempenho](docs/performance.md).
 

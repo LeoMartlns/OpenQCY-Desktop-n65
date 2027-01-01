@@ -117,7 +117,13 @@ public sealed class UiStrings : ObservableObject
     public string ConnectRefreshButton => S("Connect / refresh", "Conectar / atualizar");
     public string DisconnectButton => S("Disconnect", "Desconectar");
     public string ProtocolDiagnosticsHeader => S("Protocol diagnostics (redacted TX/RX trace)", "Diagnóstico de protocolo (log TX/RX sem endereços)");
-    public string ProtocolDiagnosticsCaption => S("Shows recent local BLE command/response hex frames (no Bluetooth addresses).", "Mostra os últimos pacotes BLE de comando/resposta (sem endereços Bluetooth).");
+    public string ProtocolDiagnosticsCaption => OperatingSystem.IsLinux()
+        ? S(
+            "Shows recent local BLE command/response hex frames (no Bluetooth addresses). Also saved to ~/.config/openqcy-desktop/app.log.",
+            "Mostra os últimos pacotes BLE de comando/resposta (sem endereços Bluetooth). Também salvo em ~/.config/openqcy-desktop/app.log.")
+        : S(
+            "Shows recent local BLE command/response hex frames (no Bluetooth addresses).",
+            "Mostra os últimos pacotes BLE de comando/resposta (sem endereços Bluetooth).");
     public string CopyLogButton => S("Copy log", "Copiar log");
     public string ClearButton => S("Clear", "Limpar");
     public string FindMyEarbudsTitle => S("Find my earbuds", "Encontrar meus fones");

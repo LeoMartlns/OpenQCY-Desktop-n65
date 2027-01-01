@@ -122,6 +122,36 @@ public sealed class BluezDbusHelpersTests
     }
 
     [TestMethod]
+    public void IsGattDiscoveryReadyWaitsForServicesResolvedBeforeFallback()
+    {
+        var fallback = TimeSpan.FromSeconds(4);
+
+        Assert.IsTrue(BluezDbusHelpers.IsGattDiscoveryReady(
+            servicesResolved: true,
+            hasCompleteTargetCharacteristics: false,
+            elapsed: TimeSpan.Zero,
+            fallbackAfter: fallback));
+
+        Assert.IsFalse(BluezDbusHelpers.IsGattDiscoveryReady(
+            servicesResolved: false,
+            hasCompleteTargetCharacteristics: true,
+            elapsed: TimeSpan.FromMilliseconds(500),
+            fallbackAfter: fallback));
+
+        Assert.IsTrue(BluezDbusHelpers.IsGattDiscoveryReady(
+            servicesResolved: false,
+            hasCompleteTargetCharacteristics: true,
+            elapsed: TimeSpan.FromSeconds(4),
+            fallbackAfter: fallback));
+
+        Assert.IsFalse(BluezDbusHelpers.IsGattDiscoveryReady(
+            servicesResolved: false,
+            hasCompleteTargetCharacteristics: false,
+            elapsed: TimeSpan.FromSeconds(10),
+            fallbackAfter: fallback));
+    }
+
+    [TestMethod]
     public async Task QcyDeviceClientSupportsN65JieliGameModeOverCrossPlatformAbstraction()
     {
         var connection = new FakeJieliConnection("QCY MeloBuds N65", 0x112233445566UL);

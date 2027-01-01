@@ -76,9 +76,10 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
 
         var connection = await GetConnectionAsync(cancellationToken);
         var initial = await GetManagedObjectsAsync(cancellationToken);
-        var adapterPath = initial.PoweredAdapterPaths.FirstOrDefault()
+        var adapter = initial.PoweredAdapters.FirstOrDefault()
             ?? throw new InvalidOperationException(
                 "No powered Bluetooth adapter was found in BlueZ. Turn Bluetooth on and try again.");
+        var adapterPath = adapter.ObjectPath;
 
         var discovered = new ConcurrentDictionary<ulong, BluetoothDeviceInfo>();
         CollectFromSnapshot(initial, discovered);
@@ -100,7 +101,9 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
 
                 if (earlyStopAt is null && discovered.Values.Any(d => QcyUuids.IsSupported(d.VendorId)))
                 {
-                    earlyStopAt = DateTimeOffset.UtcNow + TimeSpan.FromSeconds(1.5);
+                    // Stop 100% duty-cycle active LE scanning almost immediately once found
+                    // so the Bluetooth controller does not starve the upcoming GATT connection.
+                    earlyStopAt = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(200);
                 }
 
                 if (earlyStopAt is not null && DateTimeOffset.UtcNow >= earlyStopAt)
@@ -114,9 +117,9 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
                     break;
                 }
 
-                var step = remaining < TimeSpan.FromMilliseconds(500)
+                var step = remaining < TimeSpan.FromMilliseconds(250)
                     ? remaining
-                    : TimeSpan.FromMilliseconds(500);
+                    : TimeSpan.FromMilliseconds(250);
                 await Task.Delay(step, cancellationToken);
             }
         }
@@ -124,7 +127,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         {
             if (startedByUs)
             {
-                await TryStopDiscoveryAsync(connection, adapterPath);
+                await TryStopDiscoveryAndWaitAsync(connection, adapterPath);
             }
         }
 
@@ -146,6 +149,14 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         var diagnostics = new List<string>();
 
         var objects = await GetManagedObjectsAsync(cancellationToken);
+
+        // Stop any lingering active BLE discovery before initiating GATT connect so
+        // 100% duty-cycle scanning does not collide with LE connection establishment.
+        foreach (var discoveringAdapter in objects.PoweredAdapters.Where(a => a.Discovering))
+        {
+            await TryStopDiscoveryAndWaitAsync(connection, discoveringAdapter.ObjectPath);
+        }
+
         foreach (var address in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -280,30 +291,74 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         TimeSpan timeout,
         CancellationToken cancellationToken)
     {
-        var deadline = DateTimeOffset.UtcNow + timeout;
+        var startedAt = DateTimeOffset.UtcNow;
+        var deadline = startedAt + timeout;
+        var fallbackAfter = TimeSpan.FromSeconds(4);
+
         ManagedObjectsSnapshot last = await GetManagedObjectsAsync(cancellationToken);
         while (DateTimeOffset.UtcNow < deadline)
         {
             var dev = last.Devices.FirstOrDefault(d =>
                 string.Equals(d.ObjectPath, devicePath, StringComparison.Ordinal));
-            if (dev is null || !dev.Connected || dev.ServicesResolved)
+            if (dev is null || !dev.Connected)
             {
                 return last;
             }
 
-            var hasTargetService = last.Services.Any(s =>
-                string.Equals(s.DevicePath, devicePath, StringComparison.Ordinal) &&
-                (s.Uuid == QcyUuids.JieliService || s.Uuid == QcyUuids.MainService));
-            if (hasTargetService)
+            var hasCompleteTarget = HasCompleteTargetCharacteristics(last, devicePath);
+            if (BluezDbusHelpers.IsGattDiscoveryReady(
+                dev.ServicesResolved,
+                hasCompleteTarget,
+                DateTimeOffset.UtcNow - startedAt,
+                fallbackAfter))
             {
-                return last;
+                // Brief settle window so BlueZ finishes exporting D-Bus GATT objects
+                // and does not interleave ATT discovery PDUs with our first StartNotify/Write.
+                await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
+                return await GetManagedObjectsAsync(cancellationToken);
             }
 
-            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+            await Task.Delay(TimeSpan.FromMilliseconds(150), cancellationToken);
             last = await GetManagedObjectsAsync(cancellationToken);
         }
 
         return last;
+    }
+
+    private static bool HasCompleteTargetCharacteristics(ManagedObjectsSnapshot snapshot, string devicePath)
+    {
+        foreach (var service in snapshot.Services)
+        {
+            if (!string.Equals(service.DevicePath, devicePath, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (service.Uuid == QcyUuids.JieliService)
+            {
+                var chars = snapshot.Characteristics
+                    .Where(c => string.Equals(c.ServicePath, service.ObjectPath, StringComparison.Ordinal))
+                    .Select(c => c.Uuid)
+                    .ToHashSet();
+                if (chars.Contains(QcyUuids.JieliCommand) && chars.Contains(QcyUuids.JieliNotification))
+                {
+                    return true;
+                }
+            }
+            else if (service.Uuid == QcyUuids.MainService)
+            {
+                var chars = snapshot.Characteristics
+                    .Where(c => string.Equals(c.ServicePath, service.ObjectPath, StringComparison.Ordinal))
+                    .Select(c => c.Uuid)
+                    .ToHashSet();
+                if (chars.Contains(QcyUuids.Command) && chars.Contains(QcyUuids.Notification))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static async Task ConnectDeviceAsync(
@@ -354,6 +409,31 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
             exception.ErrorName.Contains("InProgress", StringComparison.OrdinalIgnoreCase))
         {
             return false;
+        }
+    }
+
+    private async Task TryStopDiscoveryAndWaitAsync(Connection connection, string adapterPath)
+    {
+        await TryStopDiscoveryAsync(connection, adapterPath);
+        var deadline = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(600);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            try
+            {
+                var snapshot = await GetManagedObjectsAsync(CancellationToken.None);
+                var adapter = snapshot.PoweredAdapters.FirstOrDefault(a =>
+                    string.Equals(a.ObjectPath, adapterPath, StringComparison.Ordinal));
+                if (adapter is null || !adapter.Discovering)
+                {
+                    return;
+                }
+
+                await Task.Delay(TimeSpan.FromMilliseconds(100));
+            }
+            catch
+            {
+                return;
+            }
         }
     }
 
@@ -427,15 +507,17 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         }
     }
 
+    private sealed record BluezAdapterSnapshot(string ObjectPath, bool Powered, bool Discovering);
+
     private sealed record ManagedObjectsSnapshot(
-        IReadOnlyList<string> PoweredAdapterPaths,
+        IReadOnlyList<BluezAdapterSnapshot> PoweredAdapters,
         IReadOnlyList<BluezDeviceSnapshot> Devices,
         IReadOnlyList<BluezServiceSnapshot> Services,
         IReadOnlyList<BluezCharacteristicSnapshot> Characteristics);
 
     private static ManagedObjectsSnapshot ParseManagedObjects(Message message)
     {
-        var poweredAdapters = new List<string>();
+        var poweredAdapters = new List<BluezAdapterSnapshot>();
         var devices = new List<BluezDeviceSnapshot>();
         var services = new List<BluezServiceSnapshot>();
         var characteristics = new List<BluezCharacteristicSnapshot>();
@@ -458,7 +540,10 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
             {
                 if (TryGetBool(adapterProps, "Powered"))
                 {
-                    poweredAdapters.Add(path);
+                    poweredAdapters.Add(new BluezAdapterSnapshot(
+                        path,
+                        Powered: true,
+                        Discovering: TryGetBool(adapterProps, "Discovering")));
                 }
             }
 

@@ -77,6 +77,13 @@ public static class BluezDbusHelpers
             ? [QcyUuids.JieliService, QcyUuids.MainService]
             : [QcyUuids.MainService, QcyUuids.JieliService];
 
+    public static bool IsGattDiscoveryReady(
+        bool servicesResolved,
+        bool hasCompleteTargetCharacteristics,
+        TimeSpan elapsed,
+        TimeSpan fallbackAfter) =>
+        servicesResolved || (hasCompleteTargetCharacteristics && elapsed >= fallbackAfter);
+
     public static (bool CanRead, bool CanWrite, bool CanWriteWithoutResponse, bool CanNotify) ParseCharacteristicFlags(
         IReadOnlyList<string> flags)
     {

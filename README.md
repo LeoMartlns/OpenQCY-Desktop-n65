@@ -10,9 +10,9 @@
 [![Download for Linux (.deb)](https://img.shields.io/badge/Download-Linux_amd64_.deb-25c98b?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest)
 
 - **Windows 11 (x64):** Download and run `OpenQCY-Desktop-Setup.exe` (self-contained, per-user, no .NET runtime or admin required) or grab the [Portable ZIP](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-win-x64.zip).
-- **Linux (Debian / Ubuntu / Mint / Pop!_OS amd64):** Download `openqcy-desktop_0.5.0_amd64.deb` from [Releases](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest) and install with:
+- **Linux (Debian / Ubuntu / Mint / Pop!_OS amd64):** Download `openqcy-desktop_0.5.1_amd64.deb` from [Releases](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest) and install with:
   ```bash
-  sudo apt install ./openqcy-desktop_0.5.0_amd64.deb
+  sudo apt install ./openqcy-desktop_0.5.1_amd64.deb
   ```
   A [Portable Linux tarball](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-linux-x64.tar.gz) is also attached to every release.
 
@@ -101,6 +101,14 @@ On Linux you can also run read-only BlueZ CLI diagnostics directly:
 openqcy-desktop --probe
 openqcy-desktop --probe --game-mode on
 ```
+
+> [!TIP]
+> **Linux BLE stability tip (MediaTek / combo Wi-Fi+BT adapters):** The Linux kernel defaults to a very short **420 ms** BLE supervision timeout (versus 4–5 s on Windows/Android). If the BLE control channel drops with `Connection Timeout (0x08)` while streaming A2DP audio, OpenQCY automatically pauses background retries and reconnects on demand when you click any control — and you can eliminate the 420 ms timeout system-wide by adding the following to `/etc/bluetooth/main.conf`:
+> ```ini
+> [LE]
+> ConnectionSupervisionTimeout=400
+> ```
+> Then restart Bluetooth: `sudo systemctl restart bluetooth`. Diagnostic logs (with MAC addresses redacted) are saved to `~/.config/openqcy-desktop/app.log`.
 
 The GitHub Actions pipeline builds Windows and Linux distributions automatically. Pushing a semantic version tag such as `v0.5.0` publishes the `.deb`, Linux tarball, Windows installer, Windows portable ZIP, and combined `SHA256SUMS.txt` to GitHub Releases. See the [release guide](docs/releasing.md), [Architecture](docs/architecture.md), [Protocol research](docs/protocol-research.md), and the [performance baseline](docs/performance.md).
 

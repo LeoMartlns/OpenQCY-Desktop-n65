@@ -84,6 +84,17 @@ internal static class Program
         Console.WriteLine(requestedGameMode.HasValue
             ? $"OpenQCY Linux Probe · diagnostics and game mode {(requestedGameMode.Value ? "on" : "off")}"
             : "OpenQCY Linux Probe · read-only local BlueZ diagnostics");
+
+        var bluezConfig = BluezConfigDiagnostics.InspectSystemConfig();
+        Console.WriteLine(
+            $"BlueZ LE supervision timeout: {bluezConfig.EffectiveTimeoutMs} ms " +
+            $"(config: {(bluezConfig.SupervisionTimeoutUnits is { } units ? $"{units} x 10ms" : "kernel default 420 ms")})");
+        if (bluezConfig.IsLowSupervisionTimeout)
+        {
+            Console.WriteLine(
+                "Tip: If BLE drops with Connection Timeout (0x08), add ConnectionSupervisionTimeout=400 under [LE] in /etc/bluetooth/main.conf and run: sudo systemctl restart bluetooth");
+        }
+
         Console.WriteLine("Open the case and keep both earbuds near the computer.");
 
         await using var transport = new BluezBluetoothTransport();
