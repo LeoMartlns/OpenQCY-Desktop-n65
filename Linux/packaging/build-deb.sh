@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="0.5.1"
+VERSION="0.5.2"
 PUBLISH_DIR=""
 OUTPUT_DIR=""
 ARCH="amd64"
@@ -67,6 +67,7 @@ mkdir -p \
 # Copy self-contained Avalonia runtime and app payload (exclude debug symbols)
 cp -a "$PUBLISH_DIR/." "$STAGE_DIR/opt/openqcy-desktop/"
 find "$STAGE_DIR/opt/openqcy-desktop" -type f \( -name '*.pdb' -o -name '*.dbg' \) -delete
+chmod -R a+rX,go-w "$STAGE_DIR/opt/openqcy-desktop"
 chmod 0755 "$STAGE_DIR/opt/openqcy-desktop/OpenQCY.Desktop"
 
 # Launcher script on PATH

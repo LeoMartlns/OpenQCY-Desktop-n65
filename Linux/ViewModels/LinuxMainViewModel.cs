@@ -81,8 +81,10 @@ public partial class LinuxMainViewModel : ObservableObject
     private readonly IBluetoothTransport _bluetoothTransport;
     private readonly LinuxReconnectPolicy _reconnectPolicy = new();
     private readonly LinuxDiagnosticLog _diagnosticLog;
+    private readonly SemaphoreSlim _onDemandConnectLock = new(1, 1);
     private readonly List<string> _protocolLogEntries = [];
     private BluezLeConfigStatus _bluezConfig;
+    private bool _hasConfirmedJieliCapabilities;
     private IBluetoothDeviceConnection? _connection;
     private QcyDeviceClient? _deviceClient;
     private IReadOnlyDictionary<string, byte> _equalizerPresetIds = N70EqualizerPresetIds;
@@ -536,10 +538,15 @@ public partial class LinuxMainViewModel : ObservableObject
                 $"Connected to {target.Name} (protocol={_deviceClient!.State.ProtocolVariant}, " +
                 $"firmware={_deviceClient.State.FirmwareVersion ?? "n/a"}, " +
                 $"battery=L{_deviceClient.State.Battery.Left}/R{_deviceClient.State.Battery.Right}/C{_deviceClient.State.Battery.Case})");
-            var isFirstConnection = desiredProfile.KnownBluetoothAddress is null &&
-                desiredProfile.KnownControlAddress is null &&
-                desiredProfile.KnownOtherAddress is null;
+            var isFirstConnection = NormalizeAddress(desiredProfile.KnownBluetoothAddress) is null &&
+                NormalizeAddress(desiredProfile.KnownControlAddress) is null &&
+                NormalizeAddress(desiredProfile.KnownOtherAddress) is null;
             var modelChanged = _deviceClient!.IsJieli != desiredProfile.IsN65Model;
+            if (_deviceClient.IsJieli)
+            {
+                _hasConfirmedJieliCapabilities = true;
+            }
+
             SetModel(_deviceClient.IsJieli);
             RememberDevice(target);
             if (target.SignalStrength != short.MinValue)
@@ -689,7 +696,7 @@ public partial class LinuxMainViewModel : ObservableObject
     [RelayCommand]
     private async Task ApplyEqualizerAsync()
     {
-        if (_deviceClient is null || !_deviceClient.State.IsConnected)
+        if ((_deviceClient is null || !_deviceClient.State.IsConnected) && !CanReconnectOnDemand)
         {
             SaveStatus = T(
                 "Equalizer saved — connect the earbuds to apply it",
@@ -1421,11 +1428,15 @@ public partial class LinuxMainViewModel : ObservableObject
         }
     }
 
-    private void ApplyInstabilityPausedStatus()
+    private void ApplyInstabilityPausedStatus(bool logWarning = true)
     {
         _bluezConfig = BluezConfigDiagnostics.InspectSystemConfig();
-        _diagnosticLog.Warn(
-            $"Auto-reconnect paused due to repeated BLE drops. BlueZ LE supervision timeout={_bluezConfig.EffectiveTimeoutMs}ms.");
+        if (logWarning)
+        {
+            _diagnosticLog.Warn(
+                $"Auto-reconnect paused due to repeated BLE drops. BlueZ LE supervision timeout={_bluezConfig.EffectiveTimeoutMs}ms.");
+        }
+
         ConnectionStatus = T("Standby (on-demand)", "Em espera (sob demanda)");
         DiscoveryStatus = _bluezConfig.IsLowSupervisionTimeout
             ? T(
@@ -1434,6 +1445,16 @@ public partial class LinuxMainViewModel : ObservableObject
             : T(
                 "BLE control link dropped repeatedly. Auto-reconnect paused — click any control or Refresh to reconnect on demand.",
                 "O link BLE de controle caiu repetidamente. Reconexão automática pausada — clique em qualquer controle ou em Atualizar para reconectar sob demanda.");
+        if (IsN65Model && _hasConfirmedJieliCapabilities)
+        {
+            EqualizerSupported = true;
+            EqualizerPresetsSupported = true;
+            KeyFunctionsSupported = true;
+            EqualizerCapabilityStatus = T(
+                "Standby (on-demand) · changes reconnect automatically to apply",
+                "Em espera (sob demanda) · alterações reconectam automaticamente para aplicar");
+        }
+
         OnPropertyChanged(nameof(TrayToolTipText));
         TrayStateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -2017,7 +2038,8 @@ public partial class LinuxMainViewModel : ObservableObject
     }
 
     private bool CanReconnectOnDemand =>
-        !IsBusy && (_knownBluetoothAddress is not null || _knownControlAddress is not null);
+        NormalizeAddress(_knownBluetoothAddress) is not null ||
+        NormalizeAddress(_knownControlAddress) is not null;
 
     private bool CanSendToDevice =>
         !_isLoading && !_isSynchronizingDevice && !_isUpdatingLanguage &&
@@ -2035,14 +2057,27 @@ public partial class LinuxMainViewModel : ObservableObject
             return null;
         }
 
-        _diagnosticLog.Info("Reconnecting on demand to apply user action.");
-        _reconnectPolicy.ResetForUserAction();
-        SaveStatus = T("Reconnecting to send change…", "Reconectando para enviar alteração…");
-        await DiscoverDevicesCoreAsync(
-            isScheduledReconnect: false,
-            allowActiveScan: false,
-            suppressAutoApply: true);
-        return _deviceClient?.State.IsConnected == true ? _deviceClient : null;
+        await _onDemandConnectLock.WaitAsync();
+        try
+        {
+            if (_deviceClient?.State.IsConnected == true)
+            {
+                return _deviceClient;
+            }
+
+            _diagnosticLog.Info("Reconnecting on demand to apply user action.");
+            _reconnectPolicy.ResetForUserAction();
+            SaveStatus = T("Reconnecting to send change…", "Reconectando para enviar alteração…");
+            await DiscoverDevicesCoreAsync(
+                isScheduledReconnect: false,
+                allowActiveScan: false,
+                suppressAutoApply: true);
+            return _deviceClient?.State.IsConnected == true ? _deviceClient : null;
+        }
+        finally
+        {
+            _onDemandConnectLock.Release();
+        }
     }
 
     private async Task RunDeviceActionAsync(Func<QcyDeviceClient, Task> action, string successMessage)
@@ -2160,17 +2195,18 @@ public partial class LinuxMainViewModel : ObservableObject
 
     private BluetoothDeviceInfo? CreateRememberedDevice(DeviceProfile profile)
     {
-        var primaryAddress = profile.KnownBluetoothAddress ??
-            profile.KnownControlAddress ??
-            profile.KnownOtherAddress;
+        var bt = NormalizeAddress(profile.KnownBluetoothAddress);
+        var control = NormalizeAddress(profile.KnownControlAddress);
+        var other = NormalizeAddress(profile.KnownOtherAddress);
+        var primaryAddress = bt ?? control ?? other;
         return primaryAddress is null
             ? null
             : new BluetoothDeviceInfo(
                 QcyAdvertisement.FormatAddress(primaryAddress.Value),
                 DeviceName,
                 primaryAddress.Value,
-                profile.KnownControlAddress,
-                profile.KnownOtherAddress,
+                control,
+                other,
                 profile.IsN65Model ? QcyUuids.N65VendorId : QcyUuids.N70BlackVendorId,
                 short.MinValue,
                 0,
@@ -2181,6 +2217,8 @@ public partial class LinuxMainViewModel : ObservableObject
                 false,
                 DateTimeOffset.UtcNow);
     }
+
+    private static ulong? NormalizeAddress(ulong? address) => address is > 0 ? address : null;
 
     private void RememberDevice(BluetoothDeviceInfo device)
     {
@@ -2269,9 +2307,9 @@ public partial class LinuxMainViewModel : ObservableObject
         try
         {
             ApplyLanguagePreference(profile.Language, saveProfile: false);
-            _knownBluetoothAddress = profile.KnownBluetoothAddress;
-            _knownControlAddress = profile.KnownControlAddress;
-            _knownOtherAddress = profile.KnownOtherAddress;
+            _knownBluetoothAddress = NormalizeAddress(profile.KnownBluetoothAddress);
+            _knownControlAddress = NormalizeAddress(profile.KnownControlAddress);
+            _knownOtherAddress = NormalizeAddress(profile.KnownOtherAddress);
             SetModel(profile.IsN65Model);
             SelectedNoiseMode = Text.NoiseModeLabel(profile.SelectedNoiseMode);
             SelectedNoiseCancellationMode = Text.NoiseCancellationModeLabel(profile.SelectedNoiseCancellationMode);
@@ -2435,7 +2473,7 @@ public partial class LinuxMainViewModel : ObservableObject
             TrayStateChanged?.Invoke(this, EventArgs.Empty);
 
             ApplyIdleLocalizedTexts();
-            if (_deviceClient is not null)
+            if (_deviceClient is { State.IsConnected: true })
             {
                 UpdateCapabilities(_deviceClient.State);
             }
@@ -2480,9 +2518,17 @@ public partial class LinuxMainViewModel : ObservableObject
         }
         else if (!IsBusy && !IsReconnecting)
         {
-            DiscoveryStatus = T(
-                "Ready to find the QCY control channel",
-                "Pronto para encontrar o canal de controle QCY");
+            if (_reconnectPolicy.IsAutoReconnectPaused)
+            {
+                ApplyInstabilityPausedStatus(logWarning: false);
+            }
+            else
+            {
+                DiscoveryStatus = T(
+                    "Ready to find the QCY control channel",
+                    "Pronto para encontrar o canal de controle QCY");
+            }
+
             BatteryStatus = HasBatteryReading
                 ? T(
                     "Showing the last reading received from the earbuds",

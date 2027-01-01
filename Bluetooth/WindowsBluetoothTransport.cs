@@ -277,7 +277,12 @@ public sealed class WindowsBluetoothTransport : IBluetoothTransport
                     service,
                     cancellationToken);
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (OperationCanceledException)
+            {
+                bluetoothDevice?.Dispose();
+                throw;
+            }
+            catch (Exception exception)
             {
                 bluetoothDevice?.Dispose();
                 diagnostics.Add($"{QcyAdvertisement.FormatAddress(address)}: {exception.Message}");

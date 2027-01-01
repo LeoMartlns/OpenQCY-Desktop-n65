@@ -42,7 +42,7 @@ public sealed class ProfileStore
                 : null;
             return profile is null ? null : Migrate(profile);
         }
-        catch (JsonException)
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
         {
             return null;
         }
@@ -50,8 +50,30 @@ public sealed class ProfileStore
 
     public void Save(DeviceProfile profile)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_profilePath)!);
-        File.WriteAllText(_profilePath, JsonSerializer.Serialize(profile, SerializerOptions));
+        var directory = Path.GetDirectoryName(_profilePath)!;
+        Directory.CreateDirectory(directory);
+        var json = JsonSerializer.Serialize(profile, SerializerOptions);
+        var tempPath = Path.Combine(directory, $".profile.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, _profilePath, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
+            }
+            catch
+            {
+            }
+
+            throw;
+        }
     }
 
     internal static DeviceProfile Migrate(DeviceProfile profile)
@@ -85,6 +107,10 @@ public sealed class ProfileStore
             profile.RightLongPress = TranslateTouchAction(profile.RightLongPress);
             profile.DisconnectTimeout = TranslateDisconnectTimeout(profile.DisconnectTimeout);
         }
+
+        profile.KnownBluetoothAddress = profile.KnownBluetoothAddress is > 0 ? profile.KnownBluetoothAddress : null;
+        profile.KnownControlAddress = profile.KnownControlAddress is > 0 ? profile.KnownControlAddress : null;
+        profile.KnownOtherAddress = profile.KnownOtherAddress is > 0 ? profile.KnownOtherAddress : null;
 
         profile.EqBands = profile.EqBands
             .Select(value => Math.Clamp(value, -8, 8))

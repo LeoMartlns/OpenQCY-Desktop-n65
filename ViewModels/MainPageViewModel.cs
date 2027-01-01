@@ -102,8 +102,8 @@ public partial class MainPageViewModel : ObservableObject
     public MainPageViewModel()
     {
         Text.SetPortuguese(AppLanguage.IsPortuguese(_languagePreference));
-        N65Gestures =
-        [
+        N65Gestures = new GestureViewModel[]
+        {
             new("Single tap", true, 0x01, 0x06, Text),
             new("Single tap", false, 0x02, 0x05, Text),
             new("Double tap", true, 0x03, 0x01, Text),
@@ -112,7 +112,7 @@ public partial class MainPageViewModel : ObservableObject
             new("Triple tap", false, 0x06, 0x0B, Text),
             new("Press and hold", true, 0x09, 0x04, Text),
             new("Press and hold", false, 0x0A, 0x04, Text),
-        ];
+        };
         foreach (var gesture in N65Gestures)
         {
             gesture.Changed += N65Gesture_Changed;
@@ -500,10 +500,11 @@ public partial class MainPageViewModel : ObservableObject
                 }
             }
 
+            _lastBatteryRefresh = DateTimeOffset.UtcNow;
             DeviceName = target.Name;
-            var isFirstConnection = desiredProfile.KnownBluetoothAddress is null &&
-                desiredProfile.KnownControlAddress is null &&
-                desiredProfile.KnownOtherAddress is null;
+            var isFirstConnection = NormalizeAddress(desiredProfile.KnownBluetoothAddress) is null &&
+                NormalizeAddress(desiredProfile.KnownControlAddress) is null &&
+                NormalizeAddress(desiredProfile.KnownOtherAddress) is null;
             var modelChanged = _deviceClient!.IsJieli != desiredProfile.IsN65Model;
             SetModel(_deviceClient.IsJieli);
             RememberDevice(target);
@@ -1987,17 +1988,18 @@ public partial class MainPageViewModel : ObservableObject
 
     private BluetoothDeviceInfo? CreateRememberedDevice(DeviceProfile profile)
     {
-        var primaryAddress = profile.KnownBluetoothAddress ??
-            profile.KnownControlAddress ??
-            profile.KnownOtherAddress;
+        var bt = NormalizeAddress(profile.KnownBluetoothAddress);
+        var control = NormalizeAddress(profile.KnownControlAddress);
+        var other = NormalizeAddress(profile.KnownOtherAddress);
+        var primaryAddress = bt ?? control ?? other;
         return primaryAddress is null
             ? null
             : new BluetoothDeviceInfo(
                 QcyAdvertisement.FormatAddress(primaryAddress.Value),
                 DeviceName,
                 primaryAddress.Value,
-                profile.KnownControlAddress,
-                profile.KnownOtherAddress,
+                control,
+                other,
                 profile.IsN65Model ? QcyUuids.N65VendorId : QcyUuids.N70BlackVendorId,
                 short.MinValue,
                 0,
@@ -2008,6 +2010,8 @@ public partial class MainPageViewModel : ObservableObject
                 false,
                 DateTimeOffset.UtcNow);
     }
+
+    private static ulong? NormalizeAddress(ulong? address) => address is > 0 ? address : null;
 
     private void RememberDevice(BluetoothDeviceInfo device)
     {
@@ -2095,9 +2099,9 @@ public partial class MainPageViewModel : ObservableObject
         try
         {
             ApplyLanguagePreference(profile.Language, saveProfile: false);
-            _knownBluetoothAddress = profile.KnownBluetoothAddress;
-            _knownControlAddress = profile.KnownControlAddress;
-            _knownOtherAddress = profile.KnownOtherAddress;
+            _knownBluetoothAddress = NormalizeAddress(profile.KnownBluetoothAddress);
+            _knownControlAddress = NormalizeAddress(profile.KnownControlAddress);
+            _knownOtherAddress = NormalizeAddress(profile.KnownOtherAddress);
             SetModel(profile.IsN65Model);
             SelectedNoiseMode = Text.NoiseModeLabel(profile.SelectedNoiseMode);
             SelectedNoiseCancellationMode = Text.NoiseCancellationModeLabel(profile.SelectedNoiseCancellationMode);

@@ -10,9 +10,9 @@
 [![Baixar para Linux (.deb)](https://img.shields.io/badge/Baixar-Linux_amd64_.deb-25c98b?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest)
 
 - **Windows 11 (x64):** Baixe e execute `OpenQCY-Desktop-Setup.exe` (autocontido, para o usuário atual, sem precisar do runtime .NET ou administrador) ou use o [ZIP portátil](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-win-x64.zip).
-- **Linux (Ubuntu / Debian / Mint / Pop!_OS amd64):** Baixe o arquivo `openqcy-desktop_0.5.1_amd64.deb` em [Releases](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest) e instale com:
+- **Linux (Ubuntu / Debian / Mint / Pop!_OS amd64):** Baixe o arquivo `openqcy-desktop_0.5.2_amd64.deb` em [Releases](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest) e instale com:
   ```bash
-  sudo apt install ./openqcy-desktop_0.5.1_amd64.deb
+  sudo apt install ./openqcy-desktop_0.5.2_amd64.deb
   ```
   Também disponibilizamos o [pacote portátil Linux (.tar.gz)](https://github.com/LeoMartlns/OpenQCY-Desktop-n65/releases/latest/download/OpenQCY-Desktop-linux-x64.tar.gz) em cada release.
 

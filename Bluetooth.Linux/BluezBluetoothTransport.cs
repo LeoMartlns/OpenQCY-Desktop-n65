@@ -277,13 +277,48 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
 
     private async Task<ManagedObjectsSnapshot> GetManagedObjectsAsync(CancellationToken cancellationToken)
     {
-        var connection = await GetConnectionAsync(cancellationToken);
-        var message = BuildSimpleCall(connection, "/", ObjectManagerInterface, "GetManagedObjects");
-        var callTask = connection.CallMethodAsync(
-            message,
-            static (Message reply, object? _) => ParseManagedObjects(reply),
-            null);
-        return await callTask.WaitAsync(cancellationToken);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            var connection = await GetConnectionAsync(cancellationToken);
+            try
+            {
+                var message = BuildSimpleCall(connection, "/", ObjectManagerInterface, "GetManagedObjects");
+                var callTask = connection.CallMethodAsync(
+                    message,
+                    static (Message reply, object? _) => ParseManagedObjects(reply),
+                    null);
+                return await callTask.WaitAsync(cancellationToken);
+            }
+            catch (DisconnectedException) when (attempt == 0)
+            {
+                await ResetConnectionAsync(connection, cancellationToken);
+            }
+        }
+
+        throw new InvalidOperationException("Linux system D-Bus connection was lost.");
+    }
+
+    private async Task ResetConnectionAsync(Connection failedConnection, CancellationToken cancellationToken)
+    {
+        await _connectionLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (ReferenceEquals(_connection, failedConnection))
+            {
+                _connection = null;
+                try
+                {
+                    failedConnection.Dispose();
+                }
+                catch
+                {
+                }
+            }
+        }
+        finally
+        {
+            _connectionLock.Release();
+        }
     }
 
     private async Task<ManagedObjectsSnapshot> WaitForServicesResolvedAsync(

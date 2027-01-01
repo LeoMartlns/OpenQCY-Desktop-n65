@@ -82,4 +82,55 @@ public sealed class ProfileStoreMigrationTests
         Assert.IsFalse(AppLanguage.IsPortuguese(AppLanguage.English, ptBr));
         Assert.AreEqual(AppLanguage.Auto, AppLanguage.NormalizePreference("unknown"));
     }
+
+    [TestMethod]
+    public void ZeroBluetoothAddressesAreNormalizedToNullDuringMigration()
+    {
+        var profile = new DeviceProfile
+        {
+            ProfileVersion = 4,
+            KnownBluetoothAddress = 0,
+            KnownControlAddress = 0,
+            KnownOtherAddress = 0,
+        };
+
+        var migrated = ProfileStore.Migrate(profile);
+
+        Assert.IsNull(migrated.KnownBluetoothAddress);
+        Assert.IsNull(migrated.KnownControlAddress);
+        Assert.IsNull(migrated.KnownOtherAddress);
+    }
+
+    [TestMethod]
+    public void ProfileStoreAtomicSaveAndCorruptJsonRecoveryWorkCleanly()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"openqcy-profile-{Guid.NewGuid():N}");
+        var path = Path.Combine(tempDir, "profile.json");
+        try
+        {
+            var store = new ProfileStore(path);
+            store.Save(new DeviceProfile
+            {
+                ProfileVersion = 4,
+                KnownBluetoothAddress = 0x112233445566UL,
+                GameModeEnabled = true,
+            });
+
+            var loaded = store.Load();
+            Assert.IsNotNull(loaded);
+            Assert.AreEqual(0x112233445566UL, loaded.KnownBluetoothAddress);
+            Assert.IsTrue(loaded.GameModeEnabled);
+            Assert.AreEqual(1, Directory.GetFiles(tempDir).Length); // no leftover .tmp files
+
+            File.WriteAllText(path, "{ corrupted json");
+            Assert.IsNull(store.Load());
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

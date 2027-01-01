@@ -186,7 +186,7 @@ public sealed partial class App : Application
 
     private void RefreshTrayState()
     {
-        if (_trayIcon is null)
+        if (_trayIcon is null || IsExiting)
         {
             return;
         }
