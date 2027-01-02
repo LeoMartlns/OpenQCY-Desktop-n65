@@ -158,10 +158,10 @@
 
                 <StackPanel Grid.Row="3" Spacing="8">
                     <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
-                    <StackPanel Margin="6,8,6,0" Orientation="Horizontal" Spacing="8">
-                        <PathIcon Data="{StaticResource IconInfo}" Width="13" Height="13" Foreground="{StaticResource OpenQCYMutedBrush}" />
-                        <TextBlock Classes="Caption" Text="{Binding Text.SidebarFooter}" />
-                    </StackPanel>
+                    <Grid Margin="6,8,6,0" ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <PathIcon Data="{StaticResource IconInfo}" Width="13" Height="13" VerticalAlignment="Top" Margin="0,2,0,0" Foreground="{StaticResource OpenQCYMutedBrush}" />
+                        <TextBlock Grid.Column="1" Classes="Caption" Text="{Binding Text.SidebarFooter}" />
+                    </Grid>
                 </StackPanel>
             </Grid>
         </Border>
@@ -183,49 +183,56 @@
 
                     <StackPanel Spacing="6">
                         <Border Padding="16,12" Background="{Binding StatusBannerBackground}" BorderBrush="{Binding StatusBannerBorderBrush}" BorderThickness="1" CornerRadius="14">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
                                 <Ellipse Width="10" Height="10" Fill="{Binding ConnectionIndicatorBrush}" VerticalAlignment="Center" />
                                 <StackPanel Grid.Column="1" Spacing="2">
                                     <TextBlock FontSize="13" FontWeight="SemiBold" Text="{Binding Text.RealBluetoothTitle}" />
                                     <TextBlock Classes="Caption" Text="{Binding DiscoveryStatus}" Foreground="#DDE6EDF6" />
                                 </StackPanel>
+                                <Button
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    IsVisible="{Binding ShowBluezQuickFixButton}"
+                                    Command="{Binding SelectSectionCommand}"
+                                    CommandParameter="Connection"
+                                    Content="{Binding Text.FixBluezTimeoutButton}" />
                             </Grid>
                         </Border>
-                        <ProgressBar Height="3" IsIndeterminate="True" IsVisible="{Binding ShowActivityBar}" />
+                        <ProgressBar Height="3" MinWidth="0" HorizontalAlignment="Stretch" IsIndeterminate="True" IsVisible="{Binding ShowActivityBar}" />
                     </StackPanel>
 
                     <Border Classes="GlassCard">
                         <Grid ColumnDefinitions="1.05*,1.4*" ColumnSpacing="24">
                             <StackPanel Spacing="18">
-                                <StackPanel Orientation="Horizontal" Spacing="14">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
                                     <Border Width="58" Height="58" Background="#1837D88A" CornerRadius="20">
                                         <PathIcon Data="{StaticResource IconHeadphones}" Width="28" Height="28" Foreground="{StaticResource OpenQCYAccentBrush}" />
                                     </Border>
-                                    <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
                                         <TextBlock FontSize="20" FontWeight="SemiBold" Text="{Binding DeviceName}" TextTrimming="CharacterEllipsis" />
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
                                             <Ellipse Width="7" Height="7" Fill="{Binding ConnectionIndicatorBrush}" VerticalAlignment="Center" />
-                                            <TextBlock FontSize="12" Foreground="{StaticResource OpenQCYAccentBrush}" Text="{Binding ConnectionStatus}" />
-                                        </StackPanel>
-                                        <TextBlock Classes="Caption" Text="{Binding FirmwareVersion}" />
+                                            <TextBlock Grid.Column="1" FontSize="12" Foreground="{Binding ConnectionStatusBrush}" Text="{Binding ConnectionStatus}" TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                        <TextBlock Classes="Caption" Text="{Binding FirmwareVersion}" IsVisible="{Binding HasFirmwareVersion}" />
                                     </StackPanel>
-                                </StackPanel>
+                                </Grid>
 
-                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12" ClipToBounds="True">
                                     <StackPanel Spacing="6">
                                         <TextBlock Classes="Caption" Text="{Binding Text.BatteryLeft}" />
                                         <TextBlock FontSize="19" FontWeight="SemiBold" Text="{Binding LeftBatteryDisplay}" />
-                                        <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding LeftBattery}" />
+                                        <ProgressBar Height="4" MinWidth="0" HorizontalAlignment="Stretch" Minimum="0" Maximum="100" Value="{Binding LeftBattery}" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Spacing="6">
                                         <TextBlock Classes="Caption" Text="{Binding Text.BatteryRight}" />
                                         <TextBlock FontSize="19" FontWeight="SemiBold" Text="{Binding RightBatteryDisplay}" />
-                                        <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding RightBattery}" />
+                                        <ProgressBar Height="4" MinWidth="0" HorizontalAlignment="Stretch" Minimum="0" Maximum="100" Value="{Binding RightBattery}" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Spacing="6">
                                         <TextBlock Classes="Caption" Text="{Binding Text.BatteryCase}" />
                                         <TextBlock FontSize="19" FontWeight="SemiBold" Text="{Binding CaseBatteryDisplay}" />
-                                        <ProgressBar Height="4" Minimum="0" Maximum="100" Value="{Binding CaseBattery}" />
+                                        <ProgressBar Height="4" MinWidth="0" HorizontalAlignment="Stretch" Minimum="0" Maximum="100" Value="{Binding CaseBattery}" />
                                     </StackPanel>
                                 </Grid>
 
@@ -269,10 +276,10 @@
                                             </ListBox>
                                         </StackPanel>
                                     </Border>
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <PathIcon Data="{StaticResource IconSound}" Width="14" Height="14" Foreground="{StaticResource OpenQCYBlueBrush}" />
-                                        <TextBlock Classes="Caption" Text="{Binding Text.NoiseControlFooter}" />
-                                    </StackPanel>
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                        <PathIcon Data="{StaticResource IconSound}" Width="14" Height="14" VerticalAlignment="Top" Margin="0,2,0,0" Foreground="{StaticResource OpenQCYBlueBrush}" />
+                                        <TextBlock Grid.Column="1" Classes="Caption" Text="{Binding Text.NoiseControlFooter}" />
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                         </Grid>
@@ -428,7 +435,7 @@
                                     <Button Grid.Column="2" VerticalAlignment="Bottom" Command="{Binding EditSelectedPresetCommand}" Content="{Binding Text.EditSelectedPresetButton}" ToolTip.Tip="{Binding Text.EditSelectedPresetTooltip}" />
                                 </Grid>
 
-                                <Grid Margin="0,4,0,0" ColumnDefinitions="72,130,*,64,110,160" ColumnSpacing="12">
+                                <Grid Margin="0,4,0,0" ColumnDefinitions="64,132,*,64,136,188" ColumnSpacing="10">
                                     <TextBlock Grid.Column="1" Classes="Caption" Text="{Binding Text.FrequencyHeader}" />
                                     <TextBlock Grid.Column="2" Classes="Caption" Text="{Binding Text.GainHeader}" />
                                     <TextBlock Grid.Column="4" Classes="Caption" Text="Q" />
@@ -438,13 +445,13 @@
                                 <ItemsControl ItemsSource="{Binding CustomEqualizerBands}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="sharedVm:EqualizerBandViewModel">
-                                            <Grid Margin="0,4" ColumnDefinitions="72,130,*,64,110,160" ColumnSpacing="12">
+                                            <Grid Margin="0,4" ColumnDefinitions="64,132,*,64,136,188" ColumnSpacing="10">
                                                 <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding Title}" />
-                                                <NumericUpDown Grid.Column="1" Minimum="20" Maximum="20000" Increment="10" FormatString="0" Value="{Binding Frequency, Mode=TwoWay, Converter={x:Static conv:DoubleToDecimalConverter.Instance}}" />
-                                                <Slider Grid.Column="2" VerticalAlignment="Center" Minimum="-15" Maximum="15" TickFrequency="0.1" IsSnapToTickEnabled="True" Value="{Binding Gain, Mode=TwoWay}" />
+                                                <NumericUpDown Grid.Column="1" MinWidth="0" HorizontalAlignment="Stretch" Minimum="20" Maximum="20000" Increment="10" FormatString="0" Value="{Binding Frequency, Mode=TwoWay, Converter={x:Static conv:DoubleToDecimalConverter.Instance}}" />
+                                                <Slider Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Minimum="-15" Maximum="15" TickFrequency="0.1" IsSnapToTickEnabled="True" Value="{Binding Gain, Mode=TwoWay}" />
                                                 <TextBlock Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Right" FontWeight="SemiBold" Text="{Binding GainDisplay}" />
-                                                <NumericUpDown Grid.Column="4" Minimum="0.3" Maximum="20" Increment="0.1" FormatString="0.00" Value="{Binding Q, Mode=TwoWay, Converter={x:Static conv:DoubleToDecimalConverter.Instance}}" />
-                                                <ComboBox Grid.Column="5" HorizontalAlignment="Stretch" ItemsSource="{Binding FilterTypes}" SelectedItem="{Binding FilterType, Mode=TwoWay}" />
+                                                <NumericUpDown Grid.Column="4" MinWidth="0" HorizontalAlignment="Stretch" Minimum="0.3" Maximum="20" Increment="0.1" FormatString="0.00" Value="{Binding Q, Mode=TwoWay, Converter={x:Static conv:DoubleToDecimalConverter.Instance}}" />
+                                                <ComboBox Grid.Column="5" MinWidth="0" HorizontalAlignment="Stretch" ItemsSource="{Binding FilterTypes}" SelectedItem="{Binding FilterType, Mode=TwoWay}" />
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

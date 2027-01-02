@@ -66,8 +66,10 @@ public partial class LinuxMainViewModel : ObservableObject
     private const int MaxProtocolLogEntries = 50;
 
     private static readonly IBrush ConnectedBrush = new ImmutableSolidColorBrush(Color.FromArgb(255, 39, 194, 130));
+    private static readonly IBrush ConnectedTextBrush = new ImmutableSolidColorBrush(Color.FromArgb(255, 102, 214, 163));
     private static readonly IBrush BusyBrush = new ImmutableSolidColorBrush(Color.FromArgb(255, 255, 179, 92));
     private static readonly IBrush DisconnectedBrush = new ImmutableSolidColorBrush(Color.FromArgb(255, 108, 118, 133));
+    private static readonly IBrush MutedStatusTextBrush = new ImmutableSolidColorBrush(Color.FromArgb(255, 169, 176, 187));
 
     private static readonly IBrush SuccessBannerBg = new ImmutableSolidColorBrush(Color.FromArgb(32, 39, 194, 130));
     private static readonly IBrush SuccessBannerBorder = new ImmutableSolidColorBrush(Color.FromArgb(88, 39, 194, 130));
@@ -330,6 +332,8 @@ public partial class LinuxMainViewModel : ObservableObject
     public bool IsN70Model => !IsN65Model;
     public bool IsNotBusy => !IsBusy;
     public bool ShowActivityBar => IsBusy || IsReconnecting;
+    public bool HasFirmwareVersion => !string.IsNullOrWhiteSpace(FirmwareVersion) && FirmwareVersion != "—";
+    public bool ShowBluezQuickFixButton => IsLowBluezSupervisionTimeout && !IsDeviceConnected;
     public string ModelLabel => IsN65Model ? "MeloBuds N65" : "MeloBuds N70";
     public string WindowTitle => $"OpenQCY Desktop · {ModelLabel}";
     public bool ShowCancellationModes => IsNoiseCancellationSelected && !IsN65Model;
@@ -363,6 +367,12 @@ public partial class LinuxMainViewModel : ObservableObject
         : (IsBusy || IsReconnecting)
             ? BusyBrush
             : DisconnectedBrush;
+
+    public IBrush ConnectionStatusBrush => IsDeviceConnected
+        ? ConnectedTextBrush
+        : (IsBusy || IsReconnecting)
+            ? BusyBrush
+            : MutedStatusTextBrush;
 
     public IBrush StatusBannerBackground => IsDeviceConnected
         ? SuccessBannerBg
@@ -1241,11 +1251,18 @@ public partial class LinuxMainViewModel : ObservableObject
         TrayStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    partial void OnFirmwareVersionChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasFirmwareVersion));
+    }
+
     partial void OnIsDeviceConnectedChanged(bool value)
     {
         OnPropertyChanged(nameof(ConnectionIndicatorBrush));
+        OnPropertyChanged(nameof(ConnectionStatusBrush));
         OnPropertyChanged(nameof(StatusBannerBackground));
         OnPropertyChanged(nameof(StatusBannerBorderBrush));
+        OnPropertyChanged(nameof(ShowBluezQuickFixButton));
         OnPropertyChanged(nameof(TrayToolTipText));
         TrayStateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1255,6 +1272,7 @@ public partial class LinuxMainViewModel : ObservableObject
         OnPropertyChanged(nameof(IsNotBusy));
         OnPropertyChanged(nameof(ShowActivityBar));
         OnPropertyChanged(nameof(ConnectionIndicatorBrush));
+        OnPropertyChanged(nameof(ConnectionStatusBrush));
         OnPropertyChanged(nameof(StatusBannerBackground));
         OnPropertyChanged(nameof(StatusBannerBorderBrush));
     }
@@ -1263,6 +1281,7 @@ public partial class LinuxMainViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ShowActivityBar));
         OnPropertyChanged(nameof(ConnectionIndicatorBrush));
+        OnPropertyChanged(nameof(ConnectionStatusBrush));
         OnPropertyChanged(nameof(StatusBannerBackground));
         OnPropertyChanged(nameof(StatusBannerBorderBrush));
         OnPropertyChanged(nameof(TrayToolTipText));
@@ -1566,6 +1585,13 @@ public partial class LinuxMainViewModel : ObservableObject
             DiscoveryStatus = T(
                 $"BLE handshake timed out; waiting {(int)decision.Delays[0].TotalSeconds}s before retrying…",
                 $"Tempo esgotado no handshake BLE; aguardando {(int)decision.Delays[0].TotalSeconds}s para tentar novamente…");
+            if (_isAggregateBatteryReading)
+            {
+                BatteryStatus = T(
+                    "Overall BlueZ estimate; waiting to read each earbud",
+                    "Estimativa geral do BlueZ; aguardando leitura de cada fone");
+            }
+
             ScheduleReconnect(decision.Delays, isIntentionalRestart: false);
         }
     }
@@ -1625,6 +1651,7 @@ public partial class LinuxMainViewModel : ObservableObject
     {
         _bluezConfig = status;
         OnPropertyChanged(nameof(IsLowBluezSupervisionTimeout));
+        OnPropertyChanged(nameof(ShowBluezQuickFixButton));
         OnPropertyChanged(nameof(BluezTimeoutDiagnosticText));
     }
 
@@ -1634,6 +1661,7 @@ public partial class LinuxMainViewModel : ObservableObject
     {
         _bluezConfig = (InspectBluezConfig ?? (() => BluezConfigDiagnostics.InspectSystemConfig()))();
         OnPropertyChanged(nameof(IsLowBluezSupervisionTimeout));
+        OnPropertyChanged(nameof(ShowBluezQuickFixButton));
         OnPropertyChanged(nameof(BluezTimeoutDiagnosticText));
         if (logWarning)
         {
@@ -1657,6 +1685,13 @@ public partial class LinuxMainViewModel : ObservableObject
             EqualizerCapabilityStatus = T(
                 "Standby (on-demand) · changes reconnect automatically to apply",
                 "Em espera (sob demanda) · alterações reconectam automaticamente para aplicar");
+        }
+
+        if (_isAggregateBatteryReading)
+        {
+            BatteryStatus = T(
+                "Overall BlueZ estimate (Standby — click Refresh to read each side)",
+                "Estimativa geral do BlueZ (Em espera — clique em Atualizar para ler cada lado)");
         }
 
         OnPropertyChanged(nameof(TrayToolTipText));

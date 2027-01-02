@@ -374,6 +374,8 @@ public partial class MainPageViewModel : ObservableObject
 
     public bool ShowActivityBar => IsBusy || IsReconnecting;
 
+    public bool HasFirmwareVersion => !string.IsNullOrWhiteSpace(FirmwareVersion) && FirmwareVersion != "—";
+
     public string ModelLabel => IsN65Model ? "MeloBuds N65" : "MeloBuds N70";
 
     public bool ShowCancellationModes => IsNoiseCancellationSelected && !IsN65Model;
@@ -391,6 +393,12 @@ public partial class MainPageViewModel : ObservableObject
         : (IsBusy || IsReconnecting)
             ? Color.FromArgb(255, 255, 179, 92)
             : Color.FromArgb(255, 108, 118, 133);
+
+    public Color ConnectionStatusColor => IsDeviceConnected
+        ? Color.FromArgb(255, 102, 214, 163)
+        : (IsBusy || IsReconnecting)
+            ? Color.FromArgb(255, 255, 179, 92)
+            : Color.FromArgb(255, 169, 176, 187);
 
     public InfoBarSeverity ConnectionInfoSeverity => IsDeviceConnected
         ? InfoBarSeverity.Success
@@ -1064,9 +1072,15 @@ public partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(TrayToolTipText));
     }
 
+    partial void OnFirmwareVersionChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasFirmwareVersion));
+    }
+
     partial void OnIsDeviceConnectedChanged(bool value)
     {
         OnPropertyChanged(nameof(ConnectionIndicatorColor));
+        OnPropertyChanged(nameof(ConnectionStatusColor));
         OnPropertyChanged(nameof(ConnectionInfoSeverity));
         OnPropertyChanged(nameof(TrayToolTipText));
     }
@@ -1076,6 +1090,7 @@ public partial class MainPageViewModel : ObservableObject
         OnPropertyChanged(nameof(IsNotBusy));
         OnPropertyChanged(nameof(ShowActivityBar));
         OnPropertyChanged(nameof(ConnectionIndicatorColor));
+        OnPropertyChanged(nameof(ConnectionStatusColor));
         OnPropertyChanged(nameof(ConnectionInfoSeverity));
     }
 
@@ -1083,6 +1098,7 @@ public partial class MainPageViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ShowActivityBar));
         OnPropertyChanged(nameof(ConnectionIndicatorColor));
+        OnPropertyChanged(nameof(ConnectionStatusColor));
         OnPropertyChanged(nameof(ConnectionInfoSeverity));
         OnPropertyChanged(nameof(TrayToolTipText));
     }

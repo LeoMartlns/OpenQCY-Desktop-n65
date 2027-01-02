@@ -14,6 +14,17 @@
         <Color x:Key="OpenQCYAccentStrongColor">#FF27C282</Color>
         <Color x:Key="OpenQCYBlueColor">#FF55A8FF</Color>
 
+        <!-- Harmonize Fluent controls (ToggleSwitch, Slider, CheckBox) with OpenQCY emerald green -->
+        <Color x:Key="SystemAccentColor">#FF27C282</Color>
+        <Color x:Key="SystemAccentColorDark1">#FF20A56E</Color>
+        <Color x:Key="SystemAccentColorDark2">#FF1A895B</Color>
+        <Color x:Key="SystemAccentColorDark3">#FF146D48</Color>
+        <Color x:Key="SystemAccentColorLight1">#FF3DD092</Color>
+        <Color x:Key="SystemAccentColorLight2">#FF66D6A3</Color>
+        <Color x:Key="SystemAccentColorLight3">#FF8FE2BC</Color>
+
+        <x:Double x:Key="ProgressBarMinWidth">0</x:Double>
+
         <SolidColorBrush x:Key="OpenQCYBackgroundBrush" Color="{StaticResource OpenQCYBackgroundColor}" />
         <SolidColorBrush x:Key="OpenQCYSidebarBrush" Color="{StaticResource OpenQCYSidebarColor}" />
         <SolidColorBrush x:Key="OpenQCYCardBrush" Color="{StaticResource OpenQCYCardColor}" />
@@ -22,6 +33,19 @@
         <SolidColorBrush x:Key="OpenQCYAccentBrush" Color="{StaticResource OpenQCYAccentColor}" />
         <SolidColorBrush x:Key="OpenQCYAccentStrongBrush" Color="{StaticResource OpenQCYAccentStrongColor}" />
         <SolidColorBrush x:Key="OpenQCYBlueBrush" Color="{StaticResource OpenQCYBlueColor}" />
+
+        <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#FF27C282" />
+        <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#FF3DD092" />
+        <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#FF20A56E" />
+        <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FF07110D" />
+        <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FF07110D" />
+        <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FF07110D" />
+        <SolidColorBrush x:Key="SliderTrackValueFill" Color="#FF27C282" />
+        <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#FF3DD092" />
+        <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#FF20A56E" />
+        <SolidColorBrush x:Key="SliderThumbBackground" Color="#FF66D6A3" />
+        <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FF8FE2BC" />
+        <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FF27C282" />
 
         <!-- Pure vector icons so Linux never depends on Windows Segoe Fluent Icons -->
         <StreamGeometry x:Key="IconHeadphones">M12,3A9,9 0 0,0 3,12V19A3,3 0 0,0 6,22H9V14H5V12A7,7 0 0,1 12,5A7,7 0 0,1 19,12V14H15V22H18A3,3 0 0,0 21,19V12A9,9 0 0,0 12,3Z</StreamGeometry>
@@ -45,7 +69,11 @@
     </Application.Resources>
 
     <Application.Styles>
-        <FluentTheme />
+        <FluentTheme>
+            <FluentTheme.Palettes>
+                <ColorPaletteResources x:Key="Dark" Accent="#FF27C282" />
+            </FluentTheme.Palettes>
+        </FluentTheme>
 
         <Style Selector="Border.GlassCard">
             <Setter Property="Background" Value="{StaticResource OpenQCYCardBrush}" />
@@ -152,12 +180,24 @@
             <Setter Property="BorderThickness" Value="1" />
         </Style>
 
+        <Style Selector="ListBox.OptionPills ListBoxItem:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#1FFFFFFF" />
+            <Setter Property="BorderBrush" Value="#36FFFFFF" />
+        </Style>
+
         <Style Selector="ListBox.OptionPills ListBoxItem:selected /template/ ContentPresenter">
             <Setter Property="Background" Value="#2A27C282" />
             <Setter Property="BorderBrush" Value="{StaticResource OpenQCYAccentStrongBrush}" />
         </Style>
 
+        <Style Selector="ListBox.OptionPills ListBoxItem:selected:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="#3827C282" />
+            <Setter Property="BorderBrush" Value="{StaticResource OpenQCYAccentBrush}" />
+        </Style>
+
         <Style Selector="ProgressBar">
+            <Setter Property="MinWidth" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="Foreground" Value="{StaticResource OpenQCYAccentStrongBrush}" />
             <Setter Property="Background" Value="#1EFFFFFF" />
             <Setter Property="CornerRadius" Value="3" />

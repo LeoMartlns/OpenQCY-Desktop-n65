@@ -190,10 +190,14 @@
 
                 <StackPanel Grid.Row="3" Spacing="8">
                     <Border Height="1" Background="{StaticResource OpenQCYStrokeBrush}" />
-                    <StackPanel Margin="8,8,8,0" Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE946;" FontSize="13" Foreground="{StaticResource OpenQCYMutedBrush}" />
-                        <TextBlock Style="{StaticResource CaptionStyle}" Text="{x:Bind ViewModel.Text.SidebarFooter, Mode=OneWay}" />
-                    </StackPanel>
+                    <Grid Margin="8,8,8,0" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE946;" FontSize="13" VerticalAlignment="Top" Margin="0,2,0,0" Foreground="{StaticResource OpenQCYMutedBrush}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource CaptionStyle}" Text="{x:Bind ViewModel.Text.SidebarFooter, Mode=OneWay}" />
+                    </Grid>
                 </StackPanel>
             </Grid>
         </Border>
@@ -244,9 +248,13 @@
                                                     <SolidColorBrush Color="{x:Bind ViewModel.ConnectionIndicatorColor, Mode=OneWay}" />
                                                 </Ellipse.Fill>
                                             </Ellipse>
-                                            <TextBlock FontSize="12" Foreground="{StaticResource OpenQCYAccentBrush}" Text="{x:Bind ViewModel.ConnectionStatus, Mode=OneWay}" />
+                                            <TextBlock FontSize="12" Text="{x:Bind ViewModel.ConnectionStatus, Mode=OneWay}">
+                                                <TextBlock.Foreground>
+                                                    <SolidColorBrush Color="{x:Bind ViewModel.ConnectionStatusColor, Mode=OneWay}" />
+                                                </TextBlock.Foreground>
+                                            </TextBlock>
                                         </StackPanel>
-                                        <TextBlock Style="{StaticResource CaptionStyle}" Text="{x:Bind ViewModel.FirmwareVersion, Mode=OneWay}" />
+                                        <TextBlock Style="{StaticResource CaptionStyle}" Text="{x:Bind ViewModel.FirmwareVersion, Mode=OneWay}" Visibility="{x:Bind ViewModel.HasFirmwareVersion, Mode=OneWay}" />
                                     </StackPanel>
                                 </StackPanel>
 
@@ -317,10 +325,14 @@
                                                 SelectedItem="{x:Bind ViewModel.SelectedNoiseCancellationMode, Mode=TwoWay}" />
                                         </StackPanel>
                                     </Border>
-                                    <StackPanel Orientation="Horizontal" Spacing="10">
-                                        <FontIcon Glyph="&#xE995;" FontSize="14" Foreground="{StaticResource OpenQCYBlueBrush}" />
-                                        <TextBlock Style="{StaticResource CaptionStyle}" Text="{x:Bind ViewModel.Text.NoiseControlFooter, Mode=OneWay}" />
-                                    </StackPanel>
+                                    <Grid ColumnSpacing="10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="&#xE995;" FontSize="14" VerticalAlignment="Top" Margin="0,2,0,0" Foreground="{StaticResource OpenQCYBlueBrush}" />
+                                        <TextBlock Grid.Column="1" Style="{StaticResource CaptionStyle}" Text="{x:Bind ViewModel.Text.NoiseControlFooter, Mode=OneWay}" />
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                         </Grid>

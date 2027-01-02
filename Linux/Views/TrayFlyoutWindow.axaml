@@ -23,18 +23,18 @@
         <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="18" Spacing="14">
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-                    <StackPanel Orientation="Horizontal" Spacing="11">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
                         <Border Width="42" Height="42" Background="{StaticResource OpenQCYAccentStrongBrush}" CornerRadius="14">
                             <PathIcon Data="{StaticResource IconHeadphones}" Width="20" Height="20" Foreground="#FF07110D" />
                         </Border>
-                        <StackPanel MaxWidth="156" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock FontSize="15" FontWeight="SemiBold" Text="{Binding DeviceName}" TextTrimming="CharacterEllipsis" />
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Ellipse Width="7" Height="7" Fill="{Binding ConnectionIndicatorBrush}" />
-                                <TextBlock Classes="Caption" Text="{Binding ConnectionStatus}" TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                                <Ellipse Width="7" Height="7" Fill="{Binding ConnectionIndicatorBrush}" VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1" Classes="Caption" Foreground="{Binding ConnectionStatusBrush}" Text="{Binding ConnectionStatus}" TextTrimming="CharacterEllipsis" />
+                            </Grid>
                         </StackPanel>
-                    </StackPanel>
+                    </Grid>
 
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
                         <Button Classes="SmallRoundIconButton" Command="{Binding DiscoverDevicesCommand}" IsEnabled="{Binding IsNotBusy}" ToolTip.Tip="{Binding Text.ConnectRefreshButton}">

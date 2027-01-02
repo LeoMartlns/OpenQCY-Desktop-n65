@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>OpenQCY.Desktop</AssemblyName>
     <RootNamespace>OpenQCY_Desktop.Linux</RootNamespace>
-    <Version>0.5.4</Version>
+    <Version>0.5.5</Version>
     <Product>OpenQCY Desktop</Product>
     <Company>OpenQCY Community</Company>
     <Authors>GiorgioRafael, MatheusFerreiraS, and OpenQCY contributors</Authors>
