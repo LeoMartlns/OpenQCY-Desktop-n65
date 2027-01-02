@@ -7,23 +7,48 @@ namespace OpenQCY_Desktop.Bluetooth.Linux;
 
 public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposable
 {
-    private const string BluezService = "org.bluez";
-    private const string ObjectManagerInterface = "org.freedesktop.DBus.ObjectManager";
-    private const string PropertiesInterface = "org.freedesktop.DBus.Properties";
-    private const string AdapterInterface = "org.bluez.Adapter1";
-    private const string DeviceInterface = "org.bluez.Device1";
-    private const string BatteryInterface = "org.bluez.Battery1";
-    private const string GattServiceInterface = "org.bluez.GattService1";
-    private const string GattCharacteristicInterface = "org.bluez.GattCharacteristic1";
-
-    private readonly SemaphoreSlim _connectionLock = new(1, 1);
-    private Connection? _connection;
+    private readonly IBluezDbusClient _dbusClient;
+    private readonly TimeSpan _servicesResolvedTimeout;
+    private readonly TimeSpan _servicesResolvedFallbackAfter;
+    private readonly TimeSpan _servicesResolvedPollInterval;
+    private readonly TimeSpan _servicesResolvedSettleDelay;
+    private readonly TimeSpan _connectInProgressBudget;
+    private readonly TimeSpan _connectInProgressPollInterval;
+    private readonly TimeSpan _scanStepDelay;
+    private readonly TimeSpan _stopDiscoveryPollInterval;
     private int _disposed;
+
+    public BluezBluetoothTransport()
+        : this(new TmdsBluezDbusClient())
+    {
+    }
+
+    internal BluezBluetoothTransport(
+        IBluezDbusClient dbusClient,
+        TimeSpan? servicesResolvedTimeout = null,
+        TimeSpan? servicesResolvedFallbackAfter = null,
+        TimeSpan? servicesResolvedPollInterval = null,
+        TimeSpan? servicesResolvedSettleDelay = null,
+        TimeSpan? connectInProgressBudget = null,
+        TimeSpan? connectInProgressPollInterval = null,
+        TimeSpan? scanStepDelay = null,
+        TimeSpan? stopDiscoveryPollInterval = null)
+    {
+        _dbusClient = dbusClient ?? throw new ArgumentNullException(nameof(dbusClient));
+        _servicesResolvedTimeout = servicesResolvedTimeout ?? TimeSpan.FromSeconds(10);
+        _servicesResolvedFallbackAfter = servicesResolvedFallbackAfter ?? TimeSpan.FromSeconds(4);
+        _servicesResolvedPollInterval = servicesResolvedPollInterval ?? TimeSpan.FromMilliseconds(150);
+        _servicesResolvedSettleDelay = servicesResolvedSettleDelay ?? TimeSpan.FromMilliseconds(100);
+        _connectInProgressBudget = connectInProgressBudget ?? TimeSpan.FromSeconds(3);
+        _connectInProgressPollInterval = connectInProgressPollInterval ?? TimeSpan.FromMilliseconds(250);
+        _scanStepDelay = scanStepDelay ?? TimeSpan.FromMilliseconds(250);
+        _stopDiscoveryPollInterval = stopDiscoveryPollInterval ?? TimeSpan.FromMilliseconds(100);
+    }
 
     public async Task<BluetoothBatteryInfo?> FindWindowsBatteryAsync(
         CancellationToken cancellationToken = default)
     {
-        var objects = await GetManagedObjectsAsync(cancellationToken);
+        var objects = await _dbusClient.GetManagedObjectsAsync(cancellationToken);
         return objects.Devices
             .Where(device => device.BatteryPercentage is <= 100 &&
                 (BluezDbusHelpers.LooksLikeSupported(device.Name) ||
@@ -39,12 +64,12 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
     public async Task<IReadOnlyList<BluetoothDeviceInfo>> FindPairedQcyDevicesAsync(
         CancellationToken cancellationToken = default)
     {
-        var objects = await GetManagedObjectsAsync(cancellationToken);
+        var objects = await _dbusClient.GetManagedObjectsAsync(cancellationToken);
         var servicesByDevice = objects.Services
             .GroupBy(service => service.DevicePath, StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.Select(s => s.Uuid).ToHashSet(), StringComparer.Ordinal);
 
-        var results = new List<BluetoothDeviceInfo>();
+        var candidates = new List<(BluezDeviceSnapshot Device, BluetoothDeviceInfo Info, bool IsClassicOnly)>();
         foreach (var device in objects.Devices)
         {
             servicesByDevice.TryGetValue(device.ObjectPath, out var serviceUuids);
@@ -56,8 +81,23 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
             var info = BluezDbusHelpers.TryCreateFromKnownDevice(device, hasJieli, hasMain);
             if (info is not null)
             {
-                results.Add(info);
+                var isClassicOnly = BluezDbusHelpers.IsClassicAudioOnlyDevice(device, hasJieli, hasMain);
+                candidates.Add((device, info, isClassicOnly));
             }
+        }
+
+        var hasOtherQcyGattOrAdvCandidate = candidates.Any(entry =>
+            !entry.IsClassicOnly && QcyUuids.IsSupported(entry.Info.VendorId));
+
+        var results = new List<BluetoothDeviceInfo>();
+        foreach (var (device, info, isClassicOnly) in candidates)
+        {
+            if (isClassicOnly && (LooksLikeN65(device) || hasOtherQcyGattOrAdvCandidate))
+            {
+                continue;
+            }
+
+            results.Add(info);
         }
 
         return results
@@ -75,8 +115,8 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
             throw new ArgumentOutOfRangeException(nameof(duration));
         }
 
-        var connection = await GetConnectionAsync(cancellationToken);
-        var initial = await GetManagedObjectsAsync(cancellationToken);
+        var session = await _dbusClient.GetSessionAsync(cancellationToken);
+        var initial = await _dbusClient.GetManagedObjectsAsync(cancellationToken);
         var adapter = initial.PoweredAdapters.FirstOrDefault()
             ?? throw new InvalidOperationException(
                 "No powered Bluetooth adapter was found in BlueZ. Turn Bluetooth on and try again.");
@@ -88,8 +128,8 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         var startedByUs = false;
         try
         {
-            await TrySetLeDiscoveryFilterAsync(connection, adapterPath, cancellationToken);
-            startedByUs = await StartDiscoveryAsync(connection, adapterPath, cancellationToken);
+            await TrySetLeDiscoveryFilterAsync(session, adapterPath, cancellationToken);
+            startedByUs = await StartDiscoveryAsync(session, adapterPath, cancellationToken);
 
             var deadline = DateTimeOffset.UtcNow + duration;
             DateTimeOffset? earlyStopAt = null;
@@ -97,7 +137,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
             while (DateTimeOffset.UtcNow < deadline)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var snapshot = await GetManagedObjectsAsync(cancellationToken);
+                var snapshot = await _dbusClient.GetManagedObjectsAsync(cancellationToken);
                 CollectFromSnapshot(snapshot, discovered);
 
                 if (earlyStopAt is null && discovered.Values.Any(d => QcyUuids.IsSupported(d.VendorId)))
@@ -118,17 +158,27 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
                     break;
                 }
 
-                var step = remaining < TimeSpan.FromMilliseconds(250)
+                var step = remaining < _scanStepDelay
                     ? remaining
-                    : TimeSpan.FromMilliseconds(250);
+                    : _scanStepDelay;
                 await Task.Delay(step, cancellationToken);
             }
         }
         finally
         {
-            if (startedByUs)
+            try
             {
-                await TryStopDiscoveryAndWaitAsync(connection, adapterPath);
+                var cleanupSession = await _dbusClient.GetSessionAsync(CancellationToken.None);
+                if (startedByUs)
+                {
+                    await TryStopDiscoveryAndWaitAsync(cleanupSession, adapterPath);
+                    cleanupSession = await _dbusClient.GetSessionAsync(CancellationToken.None);
+                }
+
+                await TryClearDiscoveryFilterAsync(cleanupSession, adapterPath);
+            }
+            catch
+            {
             }
         }
 
@@ -144,26 +194,44 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
     {
         ArgumentNullException.ThrowIfNull(device);
 
-        var connection = await GetConnectionAsync(cancellationToken);
+        var session = await _dbusClient.GetSessionAsync(cancellationToken);
         var candidates = BluezDbusHelpers.GetCandidateAddresses(device);
         var serviceUuids = BluezDbusHelpers.GetCandidateServiceUuids(device.VendorId);
         var diagnostics = new List<string>();
+        var isN65 = QcyUuids.IsN65(device.VendorId);
 
-        var objects = await GetManagedObjectsAsync(cancellationToken);
+        var objects = await _dbusClient.GetManagedObjectsAsync(cancellationToken);
 
         // Stop any lingering active BLE discovery before initiating GATT connect so
         // 100% duty-cycle scanning does not collide with LE connection establishment.
         foreach (var discoveringAdapter in objects.PoweredAdapters.Where(a => a.Discovering))
         {
-            await TryStopDiscoveryAndWaitAsync(connection, discoveringAdapter.ObjectPath);
+            await TryStopDiscoveryAndWaitAsync(session, discoveringAdapter.ObjectPath);
         }
 
-        foreach (var address in candidates)
+        var matchedCandidates = candidates
+            .Select(address =>
+            {
+                var matched = objects.Devices.FirstOrDefault(d =>
+                    BluezDbusHelpers.ParseBluetoothAddress(d.Address) == address);
+                if (matched is null)
+                {
+                    return (Address: address, Device: (BluezDeviceSnapshot?)null, IsClassicOnly: false);
+                }
+
+                var hasJieli = HasDeviceService(objects, matched, QcyUuids.JieliService);
+                var hasMain = HasDeviceService(objects, matched, QcyUuids.MainService);
+                var isClassicOnly = BluezDbusHelpers.IsClassicAudioOnlyDevice(matched, hasJieli, hasMain);
+                return (Address: address, Device: matched, IsClassicOnly: isClassicOnly);
+            })
+            .ToArray();
+
+        var availableCandidateCount = matchedCandidates.Count(c => c.Device is not null);
+
+        foreach (var (address, matchedDevice, isClassicAudioOnly) in matchedCandidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var formattedAddress = QcyAdvertisement.FormatAddress(address);
-            var matchedDevice = objects.Devices.FirstOrDefault(d =>
-                BluezDbusHelpers.ParseBluetoothAddress(d.Address) == address);
 
             if (matchedDevice is null)
             {
@@ -171,22 +239,42 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
                 continue;
             }
 
+            if (isClassicAudioOnly && (isN65 || availableCandidateCount > 1))
+            {
+                diagnostics.Add($"{formattedAddress}: skipped classic BR/EDR audio device");
+                continue;
+            }
+
+            var reachedLiveConnection = matchedDevice.Connected;
+            var abortRemainingFallbacks = false;
+
             try
             {
+                session = await _dbusClient.GetSessionAsync(cancellationToken);
                 if (!matchedDevice.Connected)
                 {
-                    await ConnectDeviceAsync(connection, matchedDevice.ObjectPath, cancellationToken);
+                    await ConnectDeviceAsync(session, matchedDevice.ObjectPath, cancellationToken);
+                    reachedLiveConnection = true;
                 }
 
                 var resolvedObjects = await WaitForServicesResolvedAsync(
                     matchedDevice.ObjectPath,
-                    TimeSpan.FromSeconds(10),
+                    _servicesResolvedTimeout,
                     cancellationToken);
 
                 var resolvedDevice = resolvedObjects.Devices.FirstOrDefault(d =>
                     string.Equals(d.ObjectPath, matchedDevice.ObjectPath, StringComparison.Ordinal));
                 if (resolvedDevice is null || !resolvedDevice.Connected)
                 {
+                    if (!isClassicAudioOnly && reachedLiveConnection)
+                    {
+                        abortRemainingFallbacks = true;
+                        var dropException = new InvalidOperationException(
+                            $"{formattedAddress}: BLE link dropped before GATT services resolved");
+                        dropException.Data["AttemptedLiveBleHandshake"] = true;
+                        throw dropException;
+                    }
+
                     diagnostics.Add($"{formattedAddress}: device disconnected before GATT services resolved");
                     continue;
                 }
@@ -219,16 +307,45 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
                         ? resolvedDevice.Alias
                         : device.Name;
 
-                return await BluezBluetoothDeviceConnection.CreateAsync(
-                    connection,
-                    matchedDevice.ObjectPath,
-                    name,
-                    address,
-                    selectedService.Uuid,
-                    characteristics,
-                    cancellationToken);
+                session = await _dbusClient.GetSessionAsync(cancellationToken);
+                var allowBleDisconnectOnDispose = !isClassicAudioOnly &&
+                    BluezDbusHelpers.IsBleOnlyDevice(resolvedDevice);
+
+                try
+                {
+                    return await BluezBluetoothDeviceConnection.CreateAsync(
+                        session,
+                        matchedDevice.ObjectPath,
+                        name,
+                        address,
+                        selectedService.Uuid,
+                        characteristics,
+                        cancellationToken,
+                        selectedService.ObjectPath,
+                        allowBleDisconnectOnDispose);
+                }
+                catch (Exception ex) when (
+                    !isClassicAudioOnly &&
+                    reachedLiveConnection &&
+                    ex is not OperationCanceledException &&
+                    (BluezBluetoothDeviceConnection.IsDisconnectIndicatingException(ex) ||
+                     ex is InvalidOperationException))
+                {
+                    abortRemainingFallbacks = true;
+                    if (ex is InvalidOperationException)
+                    {
+                        ex.Data["AttemptedLiveBleHandshake"] = true;
+                        throw;
+                    }
+
+                    var wrapped = new InvalidOperationException(
+                        $"{formattedAddress}: BLE link dropped before GATT services resolved ({ex.Message})",
+                        ex);
+                    wrapped.Data["AttemptedLiveBleHandshake"] = true;
+                    throw wrapped;
+                }
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
+            catch (Exception exception) when (exception is not OperationCanceledException && !abortRemainingFallbacks)
             {
                 diagnostics.Add($"{formattedAddress}: {exception.Message}");
             }
@@ -240,100 +357,14 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
                 : string.Join(Environment.NewLine, diagnostics));
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
-            return ValueTask.CompletedTask;
+            return;
         }
 
-        try
-        {
-            _connection?.Dispose();
-        }
-        catch
-        {
-        }
-
-        _connection = null;
-        _connectionLock.Dispose();
-        return ValueTask.CompletedTask;
-    }
-
-    private async Task<Connection> GetConnectionAsync(CancellationToken cancellationToken)
-    {
-        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        if (_connection is not null)
-        {
-            return _connection;
-        }
-
-        await _connectionLock.WaitAsync(cancellationToken);
-        try
-        {
-            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-            if (_connection is not null)
-            {
-                return _connection;
-            }
-
-            var address = Address.System
-                ?? throw new InvalidOperationException("Linux system D-Bus address is unavailable.");
-            var connection = new Connection(address);
-            await connection.ConnectAsync().AsTask().WaitAsync(cancellationToken);
-            _connection = connection;
-            return connection;
-        }
-        finally
-        {
-            _connectionLock.Release();
-        }
-    }
-
-    private async Task<ManagedObjectsSnapshot> GetManagedObjectsAsync(CancellationToken cancellationToken)
-    {
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            var connection = await GetConnectionAsync(cancellationToken);
-            try
-            {
-                var message = BuildSimpleCall(connection, "/", ObjectManagerInterface, "GetManagedObjects");
-                var callTask = connection.CallMethodAsync(
-                    message,
-                    static (Message reply, object? _) => ParseManagedObjects(reply),
-                    null);
-                return await callTask.WaitAsync(cancellationToken);
-            }
-            catch (DisconnectedException) when (attempt == 0)
-            {
-                await ResetConnectionAsync(connection, cancellationToken);
-            }
-        }
-
-        throw new InvalidOperationException("Linux system D-Bus connection was lost.");
-    }
-
-    private async Task ResetConnectionAsync(Connection failedConnection, CancellationToken cancellationToken)
-    {
-        await _connectionLock.WaitAsync(cancellationToken);
-        try
-        {
-            if (ReferenceEquals(_connection, failedConnection))
-            {
-                _connection = null;
-                try
-                {
-                    failedConnection.Dispose();
-                }
-                catch
-                {
-                }
-            }
-        }
-        finally
-        {
-            _connectionLock.Release();
-        }
+        await _dbusClient.DisposeAsync();
     }
 
     private async Task<ManagedObjectsSnapshot> WaitForServicesResolvedAsync(
@@ -343,9 +374,8 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
     {
         var startedAt = DateTimeOffset.UtcNow;
         var deadline = startedAt + timeout;
-        var fallbackAfter = TimeSpan.FromSeconds(4);
 
-        ManagedObjectsSnapshot last = await GetManagedObjectsAsync(cancellationToken);
+        ManagedObjectsSnapshot last = await _dbusClient.GetManagedObjectsAsync(cancellationToken);
         while (DateTimeOffset.UtcNow < deadline)
         {
             var dev = last.Devices.FirstOrDefault(d =>
@@ -355,24 +385,135 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
                 return last;
             }
 
+            var hasJieli = HasDeviceService(last, dev, QcyUuids.JieliService);
+            var hasMain = HasDeviceService(last, dev, QcyUuids.MainService);
+            if (BluezDbusHelpers.IsClassicAudioOnlyDevice(dev, hasJieli, hasMain) &&
+                !HasAnyQcyCharacteristic(last, devicePath))
+            {
+                return last;
+            }
+
             var hasCompleteTarget = HasCompleteTargetCharacteristics(last, devicePath);
             if (BluezDbusHelpers.IsGattDiscoveryReady(
                 dev.ServicesResolved,
                 hasCompleteTarget,
                 DateTimeOffset.UtcNow - startedAt,
-                fallbackAfter))
+                _servicesResolvedFallbackAfter))
             {
                 // Brief settle window so BlueZ finishes exporting D-Bus GATT objects
                 // and does not interleave ATT discovery PDUs with our first StartNotify/Write.
-                await Task.Delay(TimeSpan.FromMilliseconds(100), cancellationToken);
-                return await GetManagedObjectsAsync(cancellationToken);
+                if (_servicesResolvedSettleDelay > TimeSpan.Zero)
+                {
+                    await Task.Delay(_servicesResolvedSettleDelay, cancellationToken);
+                }
+
+                return await _dbusClient.GetManagedObjectsAsync(cancellationToken);
             }
 
-            await Task.Delay(TimeSpan.FromMilliseconds(150), cancellationToken);
-            last = await GetManagedObjectsAsync(cancellationToken);
+            await Task.Delay(_servicesResolvedPollInterval, cancellationToken);
+            last = await _dbusClient.GetManagedObjectsAsync(cancellationToken);
         }
 
         return last;
+    }
+
+    private async Task ConnectDeviceAsync(
+        IBluezDbusSession session,
+        string devicePath,
+        CancellationToken cancellationToken)
+    {
+        var disconnectedRetried = false;
+        DateTimeOffset? inProgressDeadline = null;
+
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await session.ConnectDeviceAsync(devicePath, cancellationToken);
+                return;
+            }
+            catch (DBusException exception) when (
+                exception.ErrorName.Contains("AlreadyConnected", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+            catch (DBusException exception) when (
+                exception.ErrorName.Contains("InProgress", StringComparison.OrdinalIgnoreCase))
+            {
+                inProgressDeadline ??= DateTimeOffset.UtcNow + _connectInProgressBudget;
+                var remaining = inProgressDeadline.Value - DateTimeOffset.UtcNow;
+                if (remaining <= TimeSpan.Zero)
+                {
+                    throw;
+                }
+
+                var delay = remaining < _connectInProgressPollInterval
+                    ? remaining
+                    : _connectInProgressPollInterval;
+                await Task.Delay(delay, cancellationToken);
+
+                try
+                {
+                    if (await session.GetDeviceConnectedPropertyAsync(devicePath, cancellationToken))
+                    {
+                        return;
+                    }
+                }
+                catch (Exception ex) when (!disconnectedRetried && IsDisconnectedException(ex))
+                {
+                    disconnectedRetried = true;
+                    await _dbusClient.ResetSessionAsync(session, cancellationToken);
+                    session = await _dbusClient.GetSessionAsync(cancellationToken);
+                }
+
+                if (DateTimeOffset.UtcNow >= inProgressDeadline.Value)
+                {
+                    throw;
+                }
+            }
+            catch (Exception exception) when (!disconnectedRetried && IsDisconnectedException(exception))
+            {
+                disconnectedRetried = true;
+                await _dbusClient.ResetSessionAsync(session, cancellationToken);
+                session = await _dbusClient.GetSessionAsync(cancellationToken);
+            }
+        }
+    }
+
+    private static bool IsDisconnectedException(Exception exception) =>
+        exception is DisconnectedException or BluezDisconnectedException;
+
+    private static bool LooksLikeN65(BluezDeviceSnapshot device) =>
+        device.Name?.Contains("N65", StringComparison.OrdinalIgnoreCase) == true ||
+        device.Alias?.Contains("N65", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static bool HasDeviceService(
+        ManagedObjectsSnapshot snapshot,
+        BluezDeviceSnapshot device,
+        Guid serviceUuid) =>
+        device.AdvertisedServiceUuids.Contains(serviceUuid) ||
+        snapshot.Services.Any(s =>
+            string.Equals(s.DevicePath, device.ObjectPath, StringComparison.Ordinal) &&
+            s.Uuid == serviceUuid);
+
+    private static bool HasAnyQcyCharacteristic(ManagedObjectsSnapshot snapshot, string devicePath)
+    {
+        var servicePaths = snapshot.Services
+            .Where(s => string.Equals(s.DevicePath, devicePath, StringComparison.Ordinal))
+            .Select(s => s.ObjectPath)
+            .ToHashSet(StringComparer.Ordinal);
+        if (servicePaths.Count == 0)
+        {
+            return false;
+        }
+
+        return snapshot.Characteristics.Any(c =>
+            servicePaths.Contains(c.ServicePath) &&
+            (c.Uuid == QcyUuids.JieliCommand ||
+             c.Uuid == QcyUuids.JieliNotification ||
+             c.Uuid == QcyUuids.Command ||
+             c.Uuid == QcyUuids.Notification));
     }
 
     private static bool HasCompleteTargetCharacteristics(ManagedObjectsSnapshot snapshot, string devicePath)
@@ -411,32 +552,14 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         return false;
     }
 
-    private static async Task ConnectDeviceAsync(
-        Connection connection,
-        string devicePath,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var message = BuildSimpleCall(connection, devicePath, DeviceInterface, "Connect");
-            await connection.CallMethodAsync(message)
-                .WaitAsync(TimeSpan.FromSeconds(12), cancellationToken);
-        }
-        catch (DBusException exception) when (
-            exception.ErrorName.Contains("AlreadyConnected", StringComparison.OrdinalIgnoreCase))
-        {
-        }
-    }
-
     private static async Task TrySetLeDiscoveryFilterAsync(
-        Connection connection,
+        IBluezDbusSession session,
         string adapterPath,
         CancellationToken cancellationToken)
     {
         try
         {
-            var message = BuildDiscoveryFilterCall(connection, adapterPath);
-            await connection.CallMethodAsync(message).WaitAsync(cancellationToken);
+            await session.SetLeDiscoveryFilterAsync(adapterPath, cancellationToken);
         }
         catch (DBusException)
         {
@@ -444,15 +567,27 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         }
     }
 
+    private static async Task TryClearDiscoveryFilterAsync(
+        IBluezDbusSession session,
+        string adapterPath)
+    {
+        try
+        {
+            await session.ClearDiscoveryFilterAsync(adapterPath, CancellationToken.None);
+        }
+        catch
+        {
+        }
+    }
+
     private static async Task<bool> StartDiscoveryAsync(
-        Connection connection,
+        IBluezDbusSession session,
         string adapterPath,
         CancellationToken cancellationToken)
     {
         try
         {
-            var message = BuildSimpleCall(connection, adapterPath, AdapterInterface, "StartDiscovery");
-            await connection.CallMethodAsync(message).WaitAsync(cancellationToken);
+            await session.StartDiscoveryAsync(adapterPath, cancellationToken);
             return true;
         }
         catch (DBusException exception) when (
@@ -462,15 +597,15 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         }
     }
 
-    private async Task TryStopDiscoveryAndWaitAsync(Connection connection, string adapterPath)
+    private async Task TryStopDiscoveryAndWaitAsync(IBluezDbusSession session, string adapterPath)
     {
-        await TryStopDiscoveryAsync(connection, adapterPath);
+        await TryStopDiscoveryAsync(session, adapterPath);
         var deadline = DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(600);
         while (DateTimeOffset.UtcNow < deadline)
         {
             try
             {
-                var snapshot = await GetManagedObjectsAsync(CancellationToken.None);
+                var snapshot = await _dbusClient.GetManagedObjectsAsync(CancellationToken.None);
                 var adapter = snapshot.PoweredAdapters.FirstOrDefault(a =>
                     string.Equals(a.ObjectPath, adapterPath, StringComparison.Ordinal));
                 if (adapter is null || !adapter.Discovering)
@@ -478,7 +613,7 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
                     return;
                 }
 
-                await Task.Delay(TimeSpan.FromMilliseconds(100));
+                await Task.Delay(_stopDiscoveryPollInterval);
             }
             catch
             {
@@ -487,52 +622,15 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
         }
     }
 
-    private static async Task TryStopDiscoveryAsync(Connection connection, string adapterPath)
+    private static async Task TryStopDiscoveryAsync(IBluezDbusSession session, string adapterPath)
     {
         try
         {
-            var message = BuildSimpleCall(connection, adapterPath, AdapterInterface, "StopDiscovery");
-            await connection.CallMethodAsync(message).WaitAsync(TimeSpan.FromSeconds(2));
+            await session.StopDiscoveryAsync(adapterPath, CancellationToken.None);
         }
         catch
         {
         }
-    }
-
-    private static MessageBuffer BuildSimpleCall(
-        Connection connection,
-        string path,
-        string @interface,
-        string member)
-    {
-        using var writer = connection.GetMessageWriter();
-        writer.WriteMethodCallHeader(
-            destination: BluezService,
-            path: path,
-            @interface: @interface,
-            member: member,
-            signature: null,
-            flags: MessageFlags.None);
-        return writer.CreateMessage();
-    }
-
-    private static MessageBuffer BuildDiscoveryFilterCall(Connection connection, string adapterPath)
-    {
-        var filter = new Dictionary<string, VariantValue>
-        {
-            ["Transport"] = VariantValue.String("le"),
-            ["DuplicateData"] = VariantValue.Bool(true),
-        };
-        using var writer = connection.GetMessageWriter();
-        writer.WriteMethodCallHeader(
-            destination: BluezService,
-            path: adapterPath,
-            @interface: AdapterInterface,
-            member: "SetDiscoveryFilter",
-            signature: "a{sv}",
-            flags: MessageFlags.None);
-        writer.WriteDictionary(filter);
-        return writer.CreateMessage();
     }
 
     private static void CollectFromSnapshot(
@@ -555,172 +653,5 @@ public sealed class BluezBluetoothTransport : IBluetoothTransport, IAsyncDisposa
                     OtherAddress = info.OtherAddress ?? previous.OtherAddress,
                 });
         }
-    }
-
-    private sealed record BluezAdapterSnapshot(string ObjectPath, bool Powered, bool Discovering);
-
-    private sealed record ManagedObjectsSnapshot(
-        IReadOnlyList<BluezAdapterSnapshot> PoweredAdapters,
-        IReadOnlyList<BluezDeviceSnapshot> Devices,
-        IReadOnlyList<BluezServiceSnapshot> Services,
-        IReadOnlyList<BluezCharacteristicSnapshot> Characteristics);
-
-    private static ManagedObjectsSnapshot ParseManagedObjects(Message message)
-    {
-        var poweredAdapters = new List<BluezAdapterSnapshot>();
-        var devices = new List<BluezDeviceSnapshot>();
-        var services = new List<BluezServiceSnapshot>();
-        var characteristics = new List<BluezCharacteristicSnapshot>();
-
-        var reader = message.GetBodyReader();
-        var outerEnd = reader.ReadDictionaryStart();
-        while (reader.HasNext(outerEnd))
-        {
-            var path = reader.ReadObjectPathAsString();
-            var interfaces = new Dictionary<string, Dictionary<string, VariantValue>>(StringComparer.Ordinal);
-            var ifaceEnd = reader.ReadDictionaryStart();
-            while (reader.HasNext(ifaceEnd))
-            {
-                var ifaceName = reader.ReadString();
-                var props = reader.ReadDictionaryOfStringToVariantValue();
-                interfaces[ifaceName] = props;
-            }
-
-            if (interfaces.TryGetValue(AdapterInterface, out var adapterProps))
-            {
-                if (TryGetBool(adapterProps, "Powered"))
-                {
-                    poweredAdapters.Add(new BluezAdapterSnapshot(
-                        path,
-                        Powered: true,
-                        Discovering: TryGetBool(adapterProps, "Discovering")));
-                }
-            }
-
-            if (interfaces.TryGetValue(DeviceInterface, out var deviceProps))
-            {
-                byte? battery = null;
-                if (interfaces.TryGetValue(BatteryInterface, out var batteryProps) &&
-                    batteryProps.TryGetValue("Percentage", out var pctVal) &&
-                    pctVal.Type == VariantValueType.Byte)
-                {
-                    battery = pctVal.GetByte();
-                }
-
-                devices.Add(new BluezDeviceSnapshot(
-                    path,
-                    TryGetString(deviceProps, "Address"),
-                    TryGetString(deviceProps, "Name"),
-                    TryGetString(deviceProps, "Alias"),
-                    TryGetBool(deviceProps, "Paired"),
-                    TryGetBool(deviceProps, "Connected"),
-                    TryGetBool(deviceProps, "ServicesResolved"),
-                    TryGetInt16(deviceProps, "RSSI"),
-                    battery,
-                    TryGetManufacturerData(deviceProps),
-                    TryGetGuids(deviceProps, "UUIDs")));
-            }
-
-            if (interfaces.TryGetValue(GattServiceInterface, out var serviceProps))
-            {
-                var uuidText = TryGetString(serviceProps, "UUID");
-                var devicePath = TryGetObjectPath(serviceProps, "Device");
-                if (devicePath is not null && Guid.TryParse(uuidText, out var uuid))
-                {
-                    services.Add(new BluezServiceSnapshot(path, devicePath, uuid));
-                }
-            }
-
-            if (interfaces.TryGetValue(GattCharacteristicInterface, out var charProps))
-            {
-                var uuidText = TryGetString(charProps, "UUID");
-                var servicePath = TryGetObjectPath(charProps, "Service");
-                if (servicePath is not null && Guid.TryParse(uuidText, out var uuid))
-                {
-                    characteristics.Add(new BluezCharacteristicSnapshot(
-                        path,
-                        servicePath,
-                        uuid,
-                        TryGetStringArray(charProps, "Flags")));
-                }
-            }
-        }
-
-        return new ManagedObjectsSnapshot(poweredAdapters, devices, services, characteristics);
-    }
-
-    private static string? TryGetString(Dictionary<string, VariantValue> props, string key) =>
-        props.TryGetValue(key, out var val) && val.Type == VariantValueType.String
-            ? val.GetString()
-            : null;
-
-    private static string? TryGetObjectPath(Dictionary<string, VariantValue> props, string key) =>
-        props.TryGetValue(key, out var val) && val.Type == VariantValueType.ObjectPath
-            ? val.GetObjectPathAsString()
-            : null;
-
-    private static bool TryGetBool(Dictionary<string, VariantValue> props, string key) =>
-        props.TryGetValue(key, out var val) && val.Type == VariantValueType.Bool && val.GetBool();
-
-    private static short? TryGetInt16(Dictionary<string, VariantValue> props, string key) =>
-        props.TryGetValue(key, out var val) && val.Type == VariantValueType.Int16
-            ? val.GetInt16()
-            : null;
-
-    private static string[] TryGetStringArray(Dictionary<string, VariantValue> props, string key) =>
-        props.TryGetValue(key, out var val) &&
-        val.Type == VariantValueType.Array &&
-        val.ItemType == VariantValueType.String
-            ? val.GetArray<string>()
-            : [];
-
-    private static Guid[] TryGetGuids(Dictionary<string, VariantValue> props, string key)
-    {
-        var items = TryGetStringArray(props, key);
-        if (items.Length == 0)
-        {
-            return [];
-        }
-
-        var result = new List<Guid>(items.Length);
-        foreach (var item in items)
-        {
-            if (Guid.TryParse(item, out var guid))
-            {
-                result.Add(guid);
-            }
-        }
-
-        return result.ToArray();
-    }
-
-    private static Dictionary<ushort, byte[]> TryGetManufacturerData(Dictionary<string, VariantValue> props)
-    {
-        var result = new Dictionary<ushort, byte[]>();
-        if (!props.TryGetValue("ManufacturerData", out var val) ||
-            val.Type != VariantValueType.Dictionary ||
-            val.KeyType != VariantValueType.UInt16)
-        {
-            return result;
-        }
-
-        var count = val.Count;
-        for (var index = 0; index < count; index++)
-        {
-            var entry = val.GetDictionaryEntry(index);
-            var companyId = entry.Key.GetUInt16();
-            var payload = entry.Value;
-            if (payload.Type == VariantValueType.Variant)
-            {
-                payload = payload.GetVariantValue();
-            }
-
-            if (payload.Type == VariantValueType.Array && payload.ItemType == VariantValueType.Byte)
-            {
-                result[companyId] = payload.GetArray<byte>();
-            }
-        }
-
-        return result;
     }
 }

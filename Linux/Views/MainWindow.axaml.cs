@@ -16,9 +16,18 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Closing += MainWindow_Closing;
         KeyDown += MainWindow_KeyDown;
+        DataContextChanged += MainWindow_DataContextChanged;
     }
 
     private LinuxMainViewModel? ViewModel => DataContext as LinuxMainViewModel;
+
+    private void MainWindow_DataContextChanged(object? sender, EventArgs e)
+    {
+        if (ViewModel is { } viewModel)
+        {
+            viewModel.CopyToClipboardAsync = CopyTextToClipboardAsync;
+        }
+    }
 
     private void MainWindow_Closing(object? sender, WindowClosingEventArgs e)
     {
@@ -147,6 +156,15 @@ public sealed partial class MainWindow : Window
     private void GestureSheetBack_Click(object? sender, RoutedEventArgs e) => CloseGestureSheet();
 
     private void GestureSheetBackdrop_Pressed(object? sender, PointerPressedEventArgs e) => CloseGestureSheet();
+
+    private async Task CopyTextToClipboardAsync(string text)
+    {
+        var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+        if (clipboard is not null)
+        {
+            await clipboard.SetTextAsync(text);
+        }
+    }
 
     private async void CopyProtocolLog_Click(object? sender, RoutedEventArgs e)
     {

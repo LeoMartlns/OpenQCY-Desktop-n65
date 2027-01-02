@@ -58,6 +58,7 @@ public sealed class QcyDeviceClient : IAsyncDisposable
         try
         {
             await client.InitializeAsync(cancellationToken);
+            (connection as IExplicitDisconnectConnection)?.ConfirmHandshake();
             return client;
         }
         catch
@@ -497,6 +498,11 @@ public sealed class QcyDeviceClient : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+            if (!State.IsConnected || !_connection.IsConnected)
+            {
+                throw new DeviceDisconnectedDuringCommandException();
+            }
+
             completion = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (_stateLock)
             {

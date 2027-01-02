@@ -670,6 +670,27 @@
                         </StackPanel>
                     </Border>
 
+                    <Border Classes="GlassCard" IsVisible="{Binding IsLowBluezSupervisionTimeout}">
+                        <StackPanel Spacing="12">
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Classes="CardTitle" Text="{Binding Text.BluezSupervisionTimeoutTitle}" />
+                                    <TextBlock Classes="Caption" Text="{Binding BluezTimeoutDiagnosticText}" />
+                                </StackPanel>
+                                <Button Grid.Column="1" VerticalAlignment="Center" Command="{Binding CopyBluezFixCommand}" Content="{Binding Text.CopyCommandButton}" />
+                            </Grid>
+                            <Border Padding="12" Background="#22000000" BorderBrush="{StaticResource OpenQCYStrokeBrush}" BorderThickness="1" CornerRadius="12">
+                                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                    <SelectableTextBlock
+                                        FontFamily="Cascadia Mono, JetBrains Mono, DejaVu Sans Mono, monospace"
+                                        FontSize="12"
+                                        Foreground="{StaticResource OpenQCYAccentBrush}"
+                                        Text="{Binding BluezRecommendedFixCommand}" />
+                                </ScrollViewer>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
                     <Expander
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Stretch"

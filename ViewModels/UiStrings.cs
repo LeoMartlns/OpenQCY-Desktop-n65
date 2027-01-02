@@ -126,6 +126,8 @@ public sealed class UiStrings : ObservableObject
             "Mostra os últimos pacotes BLE de comando/resposta (sem endereços Bluetooth).");
     public string CopyLogButton => S("Copy log", "Copiar log");
     public string ClearButton => S("Clear", "Limpar");
+    public string BluezSupervisionTimeoutTitle => S("BlueZ LE supervision timeout", "Timeout de supervisão BLE do BlueZ");
+    public string CopyCommandButton => S("Copy command", "Copiar comando");
     public string FindMyEarbudsTitle => S("Find my earbuds", "Encontrar meus fones");
     public string FindMyEarbudsCaption => S("Plays a sound in each earbud once the protocol is validated. Do not use while wearing them.", "Emite um som em cada fone quando validado. Não use com os fones no ouvido.");
 

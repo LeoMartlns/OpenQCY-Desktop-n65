@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using OpenQCY_Desktop.Bluetooth;
 using OpenQCY_Desktop.Device;
 using OpenQCY_Desktop.Protocol;
@@ -118,12 +119,64 @@ public sealed class QcyDeviceClientTests
         }
     }
 
+    [TestMethod]
+    public async Task CreateAsyncConfirmsHandshakeOnlyOnSuccess()
+    {
+        await using var okConnection = new FakeJieliConnection(disconnectImmediatelyOnGameMode: false);
+        await using var client = await QcyDeviceClient.CreateAsync(okConnection);
+        Assert.IsTrue(okConnection.HandshakeConfirmed);
+
+        await using var failConnection = new FakeJieliConnection(
+            disconnectImmediatelyOnGameMode: false,
+            failSubscribe: true);
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => QcyDeviceClient.CreateAsync(failConnection));
+        Assert.IsFalse(failConnection.HandshakeConfirmed);
+        Assert.IsTrue(failConnection.Disposed);
+    }
+
+    [TestMethod]
+    public async Task SendAndAwaitAsyncFastFailsWhenConnectionOrStateIsDisconnected()
+    {
+        // Case 1: _connection.IsConnected becomes false before Disconnected event arrives
+        await using var conn1 = new FakeJieliConnection(disconnectImmediatelyOnGameMode: false);
+        await using var client1 = await QcyDeviceClient.CreateAsync(conn1);
+        var writesBefore1 = conn1.Writes.Count;
+        conn1.ForceConnectionConnected(false);
+
+        var sw1 = Stopwatch.StartNew();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client1.SetDynamicEqualizerAsync(true));
+        sw1.Stop();
+        Assert.IsLessThan(500, sw1.ElapsedMilliseconds, $"Expected fast-fail, took {sw1.ElapsedMilliseconds}ms");
+        Assert.AreEqual(writesBefore1, conn1.Writes.Count);
+
+        // Also verify acceptDisconnectAfterWrite (SetGameModeAsync) does NOT mask a pre-write dead link
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client1.SetGameModeAsync(true));
+        Assert.AreEqual(writesBefore1, conn1.Writes.Count);
+
+        // Case 2: State.IsConnected is false (Disconnected event fired)
+        await using var conn2 = new FakeJieliConnection(disconnectImmediatelyOnGameMode: false);
+        await using var client2 = await QcyDeviceClient.CreateAsync(conn2);
+        var writesBefore2 = conn2.Writes.Count;
+        conn2.SimulateDisconnect();
+        Assert.IsFalse(client2.State.IsConnected);
+
+        var sw2 = Stopwatch.StartNew();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => client2.RefreshBatteryAsync());
+        sw2.Stop();
+        Assert.IsLessThan(500, sw2.ElapsedMilliseconds, $"Expected fast-fail, took {sw2.ElapsedMilliseconds}ms");
+        Assert.AreEqual(writesBefore2, conn2.Writes.Count);
+    }
+
     private sealed class FakeJieliConnection(
         bool disconnectImmediatelyOnGameMode,
-        bool stallWrites = false) : IBluetoothDeviceConnection
+        bool stallWrites = false,
+        bool failSubscribe = false) : IBluetoothDeviceConnection, IExplicitDisconnectConnection
     {
         public List<byte[]> Writes { get; } = [];
         public bool StallNextWrite { get; set; }
+        public bool HandshakeConfirmed { get; private set; }
+        public bool DisconnectRequestedOnDispose { get; private set; }
+        public bool Disposed { get; private set; }
         public TaskCompletionSource WriteStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public string Name => "QCY MeloBuds N65";
@@ -144,7 +197,18 @@ public sealed class QcyDeviceClientTests
             Task.FromResult(Array.Empty<byte>());
 
         public Task SubscribeAsync(Guid characteristicUuid, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
+            failSubscribe
+                ? Task.FromException(new InvalidOperationException("Simulated subscribe failure"))
+                : Task.CompletedTask;
+
+        public void ConfirmHandshake() => HandshakeConfirmed = true;
+        public void RequestDisconnectOnDispose() => DisconnectRequestedOnDispose = true;
+        public void ForceConnectionConnected(bool connected) => IsConnected = connected;
+        public void SimulateDisconnect()
+        {
+            IsConnected = false;
+            Disconnected?.Invoke(this, EventArgs.Empty);
+        }
 
         public async Task WriteAsync(
             Guid characteristicUuid,
@@ -204,7 +268,11 @@ public sealed class QcyDeviceClientTests
             EmitResponse(sequence, []);
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            Disposed = true;
+            return ValueTask.CompletedTask;
+        }
 
         private void EmitResponse(byte sequence, byte[] qcyPayload)
         {

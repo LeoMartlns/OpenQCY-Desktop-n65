@@ -30,6 +30,43 @@ public sealed record BluezCharacteristicSnapshot(
 
 public static class BluezDbusHelpers
 {
+    private static readonly HashSet<Guid> ClassicAudioServiceUuids =
+    [
+        Guid.Parse("0000110a-0000-1000-8000-00805f9b34fb"), // AudioSource
+        Guid.Parse("0000110b-0000-1000-8000-00805f9b34fb"), // AudioSink
+        Guid.Parse("0000110c-0000-1000-8000-00805f9b34fb"), // A/V Remote Control Target
+        Guid.Parse("0000110d-0000-1000-8000-00805f9b34fb"), // AdvancedAudioDistribution
+        Guid.Parse("0000110e-0000-1000-8000-00805f9b34fb"), // A/V Remote Control
+        Guid.Parse("0000111e-0000-1000-8000-00805f9b34fb"), // Handsfree
+        Guid.Parse("0000111f-0000-1000-8000-00805f9b34fb"), // HandsfreeAudioGateway
+    ];
+
+    public static bool HasClassicAudioUuid(IEnumerable<Guid> serviceUuids)
+    {
+        ArgumentNullException.ThrowIfNull(serviceUuids);
+        return serviceUuids.Any(ClassicAudioServiceUuids.Contains);
+    }
+
+    public static bool IsClassicAudioOnlyDevice(
+        BluezDeviceSnapshot device,
+        bool hasJieliService,
+        bool hasMainService)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        return !hasJieliService &&
+               !hasMainService &&
+               !device.AdvertisedServiceUuids.Contains(QcyUuids.JieliService) &&
+               !device.AdvertisedServiceUuids.Contains(QcyUuids.MainService) &&
+               !device.ManufacturerData.ContainsKey(QcyUuids.CompanyId) &&
+               HasClassicAudioUuid(device.AdvertisedServiceUuids);
+    }
+
+    public static bool IsBleOnlyDevice(BluezDeviceSnapshot device)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        return !device.Paired && !HasClassicAudioUuid(device.AdvertisedServiceUuids);
+    }
+
     public static ulong? ParseBluetoothAddress(string? address)
     {
         if (string.IsNullOrWhiteSpace(address))

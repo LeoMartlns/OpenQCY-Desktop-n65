@@ -170,6 +170,69 @@ public sealed class BluezDbusHelpersTests
         Assert.AreEqual(true, client.State.GameModeEnabled);
     }
 
+    [TestMethod]
+    public void IsClassicAudioOnlyDeviceIdentifiesPureBrEdrAudioAndExcludesBleCandidates()
+    {
+        var classicOnly = new BluezDeviceSnapshot(
+            ObjectPath: "/org/bluez/hci0/dev_AA_AA_AA_AA_AA_AA",
+            Address: "AA:AA:AA:AA:AA:AA",
+            Name: "QCY MeloBuds N65",
+            Alias: "QCY MeloBuds N65",
+            Paired: true,
+            Connected: true,
+            ServicesResolved: false,
+            Rssi: null,
+            BatteryPercentage: 80,
+            ManufacturerData: new Dictionary<ushort, byte[]>(),
+            AdvertisedServiceUuids:
+            [
+                Guid.Parse("0000110b-0000-1000-8000-00805f9b34fb"),
+                Guid.Parse("0000110e-0000-1000-8000-00805f9b34fb"),
+                Guid.Parse("0000111e-0000-1000-8000-00805f9b34fb"),
+            ]);
+
+        Assert.IsTrue(BluezDbusHelpers.IsClassicAudioOnlyDevice(classicOnly, hasJieliService: false, hasMainService: false));
+        Assert.IsFalse(BluezDbusHelpers.IsClassicAudioOnlyDevice(classicOnly, hasJieliService: true, hasMainService: false));
+        Assert.IsFalse(BluezDbusHelpers.IsClassicAudioOnlyDevice(classicOnly, hasJieliService: false, hasMainService: true));
+
+        var withMfgData = classicOnly with
+        {
+            ManufacturerData = new Dictionary<ushort, byte[]> { [QcyUuids.CompanyId] = new byte[24] },
+        };
+        Assert.IsFalse(BluezDbusHelpers.IsClassicAudioOnlyDevice(withMfgData, hasJieliService: false, hasMainService: false));
+
+        var bleWithoutAudio = classicOnly with
+        {
+            Paired = false,
+            AdvertisedServiceUuids = [],
+        };
+        Assert.IsFalse(BluezDbusHelpers.IsClassicAudioOnlyDevice(bleWithoutAudio, hasJieliService: false, hasMainService: false));
+    }
+
+    [TestMethod]
+    public void IsBleOnlyDeviceRequiresUnpairedAndNoClassicAudioUuids()
+    {
+        var unpairedBle = new BluezDeviceSnapshot(
+            ObjectPath: "/org/bluez/hci0/dev_BB_BB_BB_BB_BB_BB",
+            Address: "BB:BB:BB:BB:BB:BB",
+            Name: "QCY MeloBuds N65-APP",
+            Alias: "QCY MeloBuds N65-APP",
+            Paired: false,
+            Connected: true,
+            ServicesResolved: true,
+            Rssi: -55,
+            BatteryPercentage: null,
+            ManufacturerData: new Dictionary<ushort, byte[]>(),
+            AdvertisedServiceUuids: [QcyUuids.JieliService]);
+
+        Assert.IsTrue(BluezDbusHelpers.IsBleOnlyDevice(unpairedBle));
+        Assert.IsFalse(BluezDbusHelpers.IsBleOnlyDevice(unpairedBle with { Paired = true }));
+        Assert.IsFalse(BluezDbusHelpers.IsBleOnlyDevice(unpairedBle with
+        {
+            AdvertisedServiceUuids = [QcyUuids.JieliService, Guid.Parse("0000110b-0000-1000-8000-00805f9b34fb")],
+        }));
+    }
+
     private static BluetoothDeviceInfo CreateDevice(ushort vendorId, ulong ble, ulong? control, ulong? other) =>
         new(
             "/org/bluez/hci0/dev_11_22_33_44_55_66",

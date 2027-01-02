@@ -88,11 +88,13 @@ public partial class LinuxMainViewModel : ObservableObject
     private bool _hasConfirmedJieliCapabilities;
     private IBluetoothDeviceConnection? _connection;
     private QcyDeviceClient? _deviceClient;
+    private QcyDeviceClient? _disconnectHandledClient;
     private IReadOnlyDictionary<string, byte> _equalizerPresetIds = N70EqualizerPresetIds;
     private CancellationTokenSource? _promptVolumeDebounce;
     private CancellationTokenSource? _channelBalanceDebounce;
     private CancellationTokenSource? _customEqualizerDebounce;
     private CancellationTokenSource? _reconnectCancellation;
+    private CancellationTokenSource? _inFlightDiscoveryCts;
     private List<SavedEqualizerCurve> _savedEqualizerCurves = [];
     private CancellationTokenSource? _noiseControlCancellation;
     private DispatcherTimer? _batteryRefreshTimer;
@@ -331,6 +333,22 @@ public partial class LinuxMainViewModel : ObservableObject
     public string ModelLabel => IsN65Model ? "MeloBuds N65" : "MeloBuds N70";
     public string WindowTitle => $"OpenQCY Desktop · {ModelLabel}";
     public bool ShowCancellationModes => IsNoiseCancellationSelected && !IsN65Model;
+    public bool IsLowBluezSupervisionTimeout => _bluezConfig.IsLowSupervisionTimeout;
+    public string BluezRecommendedFixCommand => BluezConfigDiagnostics.RecommendedFixCommand;
+    public string BluezTimeoutDiagnosticText => _bluezConfig.IsLowSupervisionTimeout
+        ? T(
+            $"Detected {_bluezConfig.EffectiveTimeoutMs} ms LE supervision timeout (kernel default is 420 ms, which can drop BLE links under A2DP/Wi-Fi coexistence). Run the command below once to raise it to {BluezConfigDiagnostics.RecommendedSupervisionTimeoutUnits * 10} ms:",
+            $"Timeout de supervisão BLE detectado em {_bluezConfig.EffectiveTimeoutMs} ms (o padrão do kernel é 420 ms, o que pode derrubar o link BLE com áudio A2DP/Wi-Fi). Execute o comando abaixo uma vez para aumentar para {BluezConfigDiagnostics.RecommendedSupervisionTimeoutUnits * 10} ms:")
+        : T(
+            $"BlueZ LE supervision timeout is {_bluezConfig.EffectiveTimeoutMs} ms (OK).",
+            $"Timeout de supervisão BLE do BlueZ em {_bluezConfig.EffectiveTimeoutMs} ms (OK).");
+
+    internal Func<DateTimeOffset> UtcNow { get; set; } = () => DateTimeOffset.UtcNow;
+    internal Func<string, Task>? CopyToClipboardAsync { get; set; }
+    internal Func<BluezLeConfigStatus>? InspectBluezConfig { get; set; }
+    internal bool IsAutoReconnectPaused => _reconnectPolicy.IsAutoReconnectPaused;
+    internal int ConsecutiveUnstableDrops => _reconnectPolicy.ConsecutiveUnstableDrops;
+    internal bool HasPendingRestartVerification => _pendingRestartVerification is not null;
 
     public string GameModeDescription => IsN65Model
         ? T(
@@ -433,11 +451,12 @@ public partial class LinuxMainViewModel : ObservableObject
     private Task DiscoverDevicesAsync()
     {
         _manualDisconnect = false;
+        _pendingRestartVerification = null;
         _reconnectPolicy.ResetForUserAction();
         return DiscoverDevicesCoreAsync(isScheduledReconnect: false, allowActiveScan: true);
     }
 
-    private Task DiscoverDevicesCoreAsync(
+    internal Task DiscoverDevicesCoreAsync(
         bool isScheduledReconnect,
         bool allowActiveScan = true,
         bool suppressAutoApply = false)
@@ -462,6 +481,12 @@ public partial class LinuxMainViewModel : ObservableObject
             CancelPendingReconnect();
         }
 
+        var discoveryCts = new CancellationTokenSource();
+        var previousDiscoveryCts = Interlocked.Exchange(ref _inFlightDiscoveryCts, discoveryCts);
+        previousDiscoveryCts?.Cancel();
+        previousDiscoveryCts?.Dispose();
+        var discoveryToken = discoveryCts.Token;
+
         IsBusy = true;
         var cancelPendingActions = !suppressAutoApply;
         var desiredProfile = CreateProfile();
@@ -472,7 +497,8 @@ public partial class LinuxMainViewModel : ObservableObject
                 updateStatus: false,
                 cancelReconnect: !isScheduledReconnect,
                 cancelPendingActions: cancelPendingActions);
-            systemBattery = await _bluetoothTransport.FindWindowsBatteryAsync();
+            discoveryToken.ThrowIfCancellationRequested();
+            systemBattery = await _bluetoothTransport.FindWindowsBatteryAsync(discoveryToken);
             if (systemBattery is not null)
             {
                 DeviceName = systemBattery.DeviceName;
@@ -497,7 +523,7 @@ public partial class LinuxMainViewModel : ObservableObject
                 "Looking for the saved control channel",
                 "Procurando o canal de controle salvo");
 
-            var knownDevices = (await _bluetoothTransport.FindPairedQcyDevicesAsync())
+            var knownDevices = (await _bluetoothTransport.FindPairedQcyDevicesAsync(discoveryToken))
                 .Where(device => QcyUuids.IsSupported(device.VendorId))
                 .ToList();
             var rememberedDevice = CreateRememberedDevice(desiredProfile);
@@ -506,30 +532,15 @@ public partial class LinuxMainViewModel : ObservableObject
                 knownDevices.Insert(0, rememberedDevice);
             }
 
-            var (target, attemptedLiveHandshake) = await ConnectFirstAvailableAsync(knownDevices, cancelPendingActions);
+            var (target, attemptedLiveHandshake) = await ConnectFirstAvailableAsync(
+                knownDevices,
+                cancelPendingActions,
+                discoveryToken);
             if (target is null && attemptedLiveHandshake)
             {
                 // The cached BLE device DID connect over GATT and dropped mid-handshake (e.g. 0x08 timeout).
                 // Do NOT immediately launch an active BLE scan and hammer a second connect 0.6s later.
-                _diagnosticLog.Warn("BLE GATT link dropped during initial handshake; skipping immediate active scan.");
-                var decision = _reconnectPolicy.RecordHandshakeFailure(DateTimeOffset.UtcNow);
-                ConnectionStatus = T("Control disconnected", "Controle desconectado");
-                if (decision.PausedDueToInstability)
-                {
-                    CancelPendingReconnect(clearVerification: false);
-                    ApplyInstabilityPausedStatus();
-                }
-                else
-                {
-                    DiscoveryStatus = T(
-                        $"BLE handshake timed out; waiting {(int)decision.Delays[0].TotalSeconds}s before retrying…",
-                        $"Tempo esgotado no handshake BLE; aguardando {(int)decision.Delays[0].TotalSeconds}s para tentar novamente…");
-                    if (!isScheduledReconnect)
-                    {
-                        ScheduleReconnect(decision.Delays, isIntentionalRestart: false);
-                    }
-                }
-
+                HandleInitialHandshakeFailure();
                 return;
             }
 
@@ -541,11 +552,22 @@ public partial class LinuxMainViewModel : ObservableObject
                 ConnectionStatus = T(
                     "Looking for the control channel advertisement",
                     "Procurando anúncio do canal de controle");
-                var advertisedDevices = await _bluetoothTransport.ScanForQcyDevicesAsync(TimeSpan.FromSeconds(8));
+                var advertisedDevices = await _bluetoothTransport.ScanForQcyDevicesAsync(
+                    TimeSpan.FromSeconds(8),
+                    discoveryToken);
                 var advertisedSupported = advertisedDevices
                     .Where(device => QcyUuids.IsSupported(device.VendorId))
                     .ToArray();
-                (target, _) = await ConnectFirstAvailableAsync(advertisedSupported, cancelPendingActions);
+                (target, attemptedLiveHandshake) = await ConnectFirstAvailableAsync(
+                    advertisedSupported,
+                    cancelPendingActions,
+                    discoveryToken);
+                if (target is null && attemptedLiveHandshake)
+                {
+                    HandleInitialHandshakeFailure();
+                    return;
+                }
+
                 if (target is null)
                 {
                     throw new InvalidOperationException(T(
@@ -560,8 +582,15 @@ public partial class LinuxMainViewModel : ObservableObject
                     "Os fones não responderam no cache do BlueZ."));
             }
 
-            _reconnectPolicy.RecordConnected(DateTimeOffset.UtcNow);
-            _lastBatteryRefresh = DateTimeOffset.UtcNow;
+            if (_manualDisconnect || discoveryToken.IsCancellationRequested)
+            {
+                (_connection as IExplicitDisconnectConnection)?.RequestDisconnectOnDispose();
+                throw new OperationCanceledException(discoveryToken);
+            }
+
+            var connectedAt = UtcNow();
+            _reconnectPolicy.RecordConnected(connectedAt);
+            _lastBatteryRefresh = connectedAt;
             DeviceName = target.Name;
             _diagnosticLog.Info(
                 $"Connected to {target.Name} (protocol={_deviceClient!.State.ProtocolVariant}, " +
@@ -645,7 +674,7 @@ public partial class LinuxMainViewModel : ObservableObject
                     "Reaplicando o perfil salvo nos fones…");
                 await ApplyProfileToDeviceAsync(
                     desiredProfile,
-                    allowRestartSettings: DateTimeOffset.UtcNow - _lastAutoAppliedRestartAt >= RestartAutoApplyCooldown);
+                    allowRestartSettings: UtcNow() - _lastAutoAppliedRestartAt >= RestartAutoApplyCooldown);
             }
 
             if (_deviceClient is null)
@@ -683,12 +712,40 @@ public partial class LinuxMainViewModel : ObservableObject
         catch (Exception exception)
         {
             _diagnosticLog.Error("Discover/connect failed", exception);
+            var activeClient = _deviceClient;
+            var wasClientDisconnected = activeClient is not null && !activeClient.State.IsConnected;
+            if (wasClientDisconnected)
+            {
+                HandleClientDisconnected(activeClient!);
+            }
+
             await DisconnectCoreAsync(
-                updateStatus: false,
-                cancelReconnect: !isScheduledReconnect,
+                updateStatus: _manualDisconnect,
+                cancelReconnect: wasClientDisconnected ? false : !isScheduledReconnect,
                 cancelPendingActions: cancelPendingActions);
-            ConnectionStatus = T("Control disconnected", "Controle desconectado");
-            DiscoveryStatus = FriendlyError(exception);
+
+            if (!wasClientDisconnected && !_manualDisconnect)
+            {
+                var pausedByConnectFailure = false;
+                if (exception is not OperationCanceledException)
+                {
+                    var wasAlreadyPaused = _reconnectPolicy.IsAutoReconnectPaused;
+                    var decision = _reconnectPolicy.RecordConnectFailure(UtcNow());
+                    if (decision.PausedDueToInstability)
+                    {
+                        pausedByConnectFailure = true;
+                        CancelPendingReconnect(clearVerification: true);
+                        ApplyInstabilityPausedStatus(logWarning: !wasAlreadyPaused);
+                    }
+                }
+
+                if (!pausedByConnectFailure)
+                {
+                    ConnectionStatus = T("Control disconnected", "Controle desconectado");
+                    DiscoveryStatus = FriendlyError(exception);
+                }
+            }
+
             SaveStatus = T("Your preferences remain saved on this PC", "Suas preferências continuam salvas neste PC");
             BatteryStatus = systemBattery is not null
                 ? T(
@@ -704,6 +761,13 @@ public partial class LinuxMainViewModel : ObservableObject
         }
         finally
         {
+            if (ReferenceEquals(
+                    Interlocked.CompareExchange(ref _inFlightDiscoveryCts, null, discoveryCts),
+                    discoveryCts))
+            {
+                discoveryCts.Dispose();
+            }
+
             IsBusy = false;
             _activeDiscoveryTask = null;
             OnPropertyChanged(nameof(TrayToolTipText));
@@ -715,8 +779,24 @@ public partial class LinuxMainViewModel : ObservableObject
     private async Task DisconnectDeviceAsync()
     {
         _manualDisconnect = true;
+        _pendingRestartVerification = null;
         _reconnectPolicy.ResetForUserAction();
+        _inFlightDiscoveryCts?.Cancel();
+        (_connection as IExplicitDisconnectConnection)?.RequestDisconnectOnDispose();
         await DisconnectCoreAsync(updateStatus: true, cancelReconnect: true, cancelPendingActions: true);
+    }
+
+    [RelayCommand]
+    private async Task CopyBluezFixAsync()
+    {
+        if (CopyToClipboardAsync is not null)
+        {
+            await CopyToClipboardAsync(BluezRecommendedFixCommand);
+        }
+
+        SaveStatus = T(
+            "BlueZ fix command copied to clipboard",
+            "Comando de correção do BlueZ copiado para a área de transferência");
     }
 
     [RelayCommand]
@@ -924,6 +1004,7 @@ public partial class LinuxMainViewModel : ObservableObject
     public async Task ShutdownAsync()
     {
         _batteryRefreshTimer?.Stop();
+        _inFlightDiscoveryCts?.Cancel();
         CancelPendingReconnect();
         await DisconnectCoreAsync(updateStatus: false, cancelReconnect: true);
         if (_bluetoothTransport is IAsyncDisposable disposable)
@@ -1058,7 +1139,7 @@ public partial class LinuxMainViewModel : ObservableObject
                 if (IsN65Model)
                 {
                     _pendingRestartVerification = ("LDAC", value);
-                    _lastAutoAppliedRestartAt = DateTimeOffset.UtcNow;
+                    _lastAutoAppliedRestartAt = UtcNow();
                 }
 
                 await client.SetLdacAsync(value);
@@ -1087,7 +1168,7 @@ public partial class LinuxMainViewModel : ObservableObject
                 if (IsN65Model)
                 {
                     _pendingRestartVerification = ("Game mode", value);
-                    _lastAutoAppliedRestartAt = DateTimeOffset.UtcNow;
+                    _lastAutoAppliedRestartAt = UtcNow();
                 }
 
                 await client.SetGameModeAsync(value);
@@ -1418,19 +1499,22 @@ public partial class LinuxMainViewModel : ObservableObject
         if (state.LdacEnabled.HasValue && state.LdacEnabled != profile.LdacEnabled)
         {
             _pendingRestartVerification = ("LDAC", profile.LdacEnabled);
-            _lastAutoAppliedRestartAt = DateTimeOffset.UtcNow;
+            _lastAutoAppliedRestartAt = UtcNow();
             await client.SetLdacAsync(profile.LdacEnabled);
         }
         else if (state.GameModeEnabled.HasValue && state.GameModeEnabled != profile.GameModeEnabled)
         {
             _pendingRestartVerification = ("Game mode", profile.GameModeEnabled);
-            _lastAutoAppliedRestartAt = DateTimeOffset.UtcNow;
+            _lastAutoAppliedRestartAt = UtcNow();
             await client.SetGameModeAsync(profile.GameModeEnabled);
         }
     }
 
-    private void DeviceClient_StateChanged(object? sender, QcyDeviceState state) =>
-        _dispatchToUi(() => HandleDeviceState(state));
+    private void DeviceClient_StateChanged(object? sender, QcyDeviceState state)
+    {
+        var client = sender as QcyDeviceClient;
+        _dispatchToUi(() => HandleDeviceState(client, state));
+    }
 
     private static void DispatchOnAvaloniaUiThread(Action action)
     {
@@ -1444,20 +1528,79 @@ public partial class LinuxMainViewModel : ObservableObject
         }
     }
 
-    private void HandleDeviceState(QcyDeviceState state)
+    private void HandleDeviceState(QcyDeviceClient? client, QcyDeviceState state)
     {
+        if (client is not null && !ReferenceEquals(_deviceClient, client))
+        {
+            return;
+        }
+
         var wasConnected = IsDeviceConnected;
         ApplyDeviceState(state);
-        if (!wasConnected || state.IsConnected)
+        if (state.IsConnected || (!wasConnected && client is null))
+        {
+            return;
+        }
+
+        if (client is not null)
+        {
+            HandleClientDisconnected(client);
+        }
+    }
+
+    private void HandleInitialHandshakeFailure()
+    {
+        _diagnosticLog.Warn("BLE GATT link dropped during initial handshake; skipping immediate active scan.");
+        var wasAlreadyPaused = _reconnectPolicy.IsAutoReconnectPaused;
+        var decision = _reconnectPolicy.RecordHandshakeFailure(UtcNow());
+        ConnectionStatus = T("Control disconnected", "Controle desconectado");
+        if (decision.PausedDueToInstability)
+        {
+            CancelPendingReconnect(clearVerification: true);
+            ApplyInstabilityPausedStatus(logWarning: !wasAlreadyPaused);
+            return;
+        }
+
+        if (decision.Delays.Length > 0)
+        {
+            DiscoveryStatus = T(
+                $"BLE handshake timed out; waiting {(int)decision.Delays[0].TotalSeconds}s before retrying…",
+                $"Tempo esgotado no handshake BLE; aguardando {(int)decision.Delays[0].TotalSeconds}s para tentar novamente…");
+            ScheduleReconnect(decision.Delays, isIntentionalRestart: false);
+        }
+    }
+
+    private void HandleClientDisconnected(QcyDeviceClient client)
+    {
+        if (ReferenceEquals(_disconnectHandledClient, client))
+        {
+            return;
+        }
+
+        if (_deviceClient is not null && !ReferenceEquals(_deviceClient, client))
+        {
+            return;
+        }
+
+        _disconnectHandledClient = client;
+        if (_manualDisconnect)
         {
             return;
         }
 
         var isIntentionalRestart = _pendingRestartVerification is not null;
-        var decision = _reconnectPolicy.RecordDisconnect(DateTimeOffset.UtcNow, isIntentionalRestart);
+        var wasAlreadyPaused = _reconnectPolicy.IsAutoReconnectPaused;
+        var decision = _reconnectPolicy.RecordDisconnect(UtcNow(), isIntentionalRestart);
         _diagnosticLog.Warn(
-            $"BLE control link disconnected (protocol={state.ProtocolVariant}, intentionalRestart={isIntentionalRestart}, " +
+            $"BLE control link disconnected (protocol={client.State.ProtocolVariant}, intentionalRestart={isIntentionalRestart}, " +
             $"consecutiveDrops={_reconnectPolicy.ConsecutiveUnstableDrops}, paused={decision.PausedDueToInstability})");
+
+        if (decision.PausedDueToInstability)
+        {
+            CancelPendingReconnect(clearVerification: true);
+            ApplyInstabilityPausedStatus(logWarning: !wasAlreadyPaused);
+            return;
+        }
 
         if (isIntentionalRestart)
         {
@@ -1468,14 +1611,7 @@ public partial class LinuxMainViewModel : ObservableObject
             return;
         }
 
-        if (decision.PausedDueToInstability)
-        {
-            CancelPendingReconnect(clearVerification: false);
-            ApplyInstabilityPausedStatus();
-            return;
-        }
-
-        if (decision.ShouldReconnect && state.ProtocolVariant == QcyProtocolVariant.Jieli)
+        if (decision.ShouldReconnect && client.State.ProtocolVariant == QcyProtocolVariant.Jieli)
         {
             var seconds = (int)Math.Ceiling(decision.Delays[0].TotalSeconds);
             DiscoveryStatus = T(
@@ -1485,9 +1621,20 @@ public partial class LinuxMainViewModel : ObservableObject
         }
     }
 
+    internal void SetBluezConfigForTest(BluezLeConfigStatus status)
+    {
+        _bluezConfig = status;
+        OnPropertyChanged(nameof(IsLowBluezSupervisionTimeout));
+        OnPropertyChanged(nameof(BluezTimeoutDiagnosticText));
+    }
+
+    internal void CancelPendingReconnectForTest() => CancelPendingReconnect(clearVerification: false);
+
     private void ApplyInstabilityPausedStatus(bool logWarning = true)
     {
-        _bluezConfig = BluezConfigDiagnostics.InspectSystemConfig();
+        _bluezConfig = (InspectBluezConfig ?? (() => BluezConfigDiagnostics.InspectSystemConfig()))();
+        OnPropertyChanged(nameof(IsLowBluezSupervisionTimeout));
+        OnPropertyChanged(nameof(BluezTimeoutDiagnosticText));
         if (logWarning)
         {
             _diagnosticLog.Warn(
@@ -2061,24 +2208,32 @@ public partial class LinuxMainViewModel : ObservableObject
             }
 
             _pendingNoiseControl = null;
-            ApplyDeviceState(client.State);
+            if (client.State.IsConnected)
+            {
+                ApplyDeviceState(client.State);
+            }
+
             SaveStatus = T(
                 $"Not confirmed by the earbuds: {FriendlyError(exception)}",
                 $"Não confirmado pelos fones: {FriendlyError(exception)}");
         }
     }
 
-    private async void BatteryRefreshTimer_Tick(object? sender, EventArgs args)
+    private async void BatteryRefreshTimer_Tick(object? sender, EventArgs args) =>
+        await RunBatteryRefreshTickAsync();
+
+    internal async Task RunBatteryRefreshTickAsync()
     {
         if (IsBusy || IsReconnecting)
         {
             return;
         }
 
+        var now = UtcNow();
         var client = _deviceClient;
         if (client?.State.IsConnected == true)
         {
-            if (DateTimeOffset.UtcNow - _lastBatteryRefresh < TimeSpan.FromMinutes(1))
+            if (now - _lastBatteryRefresh < TimeSpan.FromMinutes(1))
             {
                 return;
             }
@@ -2086,11 +2241,20 @@ public partial class LinuxMainViewModel : ObservableObject
             try
             {
                 await client.RefreshBatteryAsync();
-                _lastBatteryRefresh = DateTimeOffset.UtcNow;
+                var refreshedAt = UtcNow();
+                _lastBatteryRefresh = refreshedAt;
+                _reconnectPolicy.RecordSustainedStabilityIfElapsed(refreshedAt);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
                 _diagnosticLog.Warn($"Periodic battery refresh failed: {exception.Message}");
+                if (!client.State.IsConnected)
+                {
+                    HandleClientDisconnected(client);
+                    await DisconnectCoreAsync(updateStatus: false, cancelReconnect: false);
+                    return;
+                }
+
                 BatteryStatus = T(
                     "Automatic reading failed; trying again shortly",
                     "Leitura automática falhou; tentando novamente em breve");
@@ -2117,7 +2281,7 @@ public partial class LinuxMainViewModel : ObservableObject
         {
         }
 
-        if (_manualDisconnect || !_reconnectPolicy.CanRunBackgroundAutoReconnect(DateTimeOffset.UtcNow))
+        if (_manualDisconnect || !_reconnectPolicy.CanRunBackgroundAutoReconnect(UtcNow()))
         {
             return;
         }
@@ -2183,7 +2347,6 @@ public partial class LinuxMainViewModel : ObservableObject
 
             _diagnosticLog.Info("Reconnecting on demand to apply user action.");
             _manualDisconnect = false;
-            _reconnectPolicy.ResetForUserAction();
             SaveStatus = T("Reconnecting to send change…", "Reconectando para enviar alteração…");
             await DiscoverDevicesCoreAsync(
                 isScheduledReconnect: false,
@@ -2287,43 +2450,119 @@ public partial class LinuxMainViewModel : ObservableObject
 
     private async Task<(BluetoothDeviceInfo? Device, bool AttemptedLiveHandshake)> ConnectFirstAvailableAsync(
         IEnumerable<BluetoothDeviceInfo> candidates,
-        bool cancelPendingActions = true)
+        bool cancelPendingActions = true,
+        CancellationToken cancellationToken = default)
     {
         var attemptedLiveHandshake = false;
-        foreach (var candidate in candidates.DistinctBy(device =>
-                     (device.BluetoothAddress, device.ControlAddress, device.OtherAddress)))
+        foreach (var candidate in DeduplicateCandidates(candidates))
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_manualDisconnect)
+            {
+                throw new OperationCanceledException(cancellationToken);
+            }
+
             var connectedGatt = false;
             try
             {
                 ConnectionStatus = T("Connecting to the QCY control service", "Conectando ao serviço de controle QCY");
-                _connection = await _bluetoothTransport.ConnectAsync(candidate);
+                _connection = await _bluetoothTransport.ConnectAsync(candidate, cancellationToken);
+                if (_manualDisconnect || cancellationToken.IsCancellationRequested)
+                {
+                    (_connection as IExplicitDisconnectConnection)?.RequestDisconnectOnDispose();
+                    await DisconnectCoreAsync(
+                        updateStatus: false,
+                        cancelReconnect: false,
+                        cancelPendingActions: cancelPendingActions);
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
                 connectedGatt = true;
                 attemptedLiveHandshake = true;
                 ConnectionStatus = T("Reading earbud settings and battery", "Lendo configurações e bateria dos fones");
-                _deviceClient = await QcyDeviceClient.CreateAsync(_connection);
+                _deviceClient = await QcyDeviceClient.CreateAsync(_connection, cancellationToken);
+                if (_manualDisconnect || cancellationToken.IsCancellationRequested)
+                {
+                    (_connection as IExplicitDisconnectConnection)?.RequestDisconnectOnDispose();
+                    await DisconnectCoreAsync(
+                        updateStatus: false,
+                        cancelReconnect: false,
+                        cancelPendingActions: cancelPendingActions);
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
                 _deviceClient.StateChanged += DeviceClient_StateChanged;
                 _deviceClient.ProtocolTrace += DeviceClient_ProtocolTrace;
                 return (candidate, true);
             }
             catch (OperationCanceledException)
             {
+                (_connection as IExplicitDisconnectConnection)?.RequestDisconnectOnDispose();
+                await DisconnectCoreAsync(
+                    updateStatus: false,
+                    cancelReconnect: false,
+                    cancelPendingActions: cancelPendingActions);
                 throw;
             }
             catch (Exception exception)
             {
+                var attemptedBleHandshake = connectedGatt || IsLiveBleHandshakeDrop(exception);
+                if (attemptedBleHandshake)
+                {
+                    attemptedLiveHandshake = true;
+                }
+
                 _diagnosticLog.Warn(
-                    connectedGatt
+                    attemptedBleHandshake
                         ? $"GATT handshake failed after connect ({candidate.Name}): {exception.Message}"
                         : $"Candidate connect skipped ({candidate.Name}): {exception.Message}");
                 await DisconnectCoreAsync(
                     updateStatus: false,
                     cancelReconnect: false,
                     cancelPendingActions: cancelPendingActions);
+                if (attemptedBleHandshake)
+                {
+                    break;
+                }
             }
         }
 
         return (null, attemptedLiveHandshake);
+    }
+
+    private static bool IsLiveBleHandshakeDrop(Exception exception) =>
+        Equals(exception.Data["AttemptedLiveBleHandshake"], true) ||
+        exception.Message.Contains("BLE link dropped before GATT services resolved", StringComparison.OrdinalIgnoreCase) ||
+        exception.Message.Contains("Device disconnected before GATT monitoring started", StringComparison.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<BluetoothDeviceInfo> DeduplicateCandidates(IEnumerable<BluetoothDeviceInfo> candidates)
+    {
+        var deduplicated = new List<BluetoothDeviceInfo>();
+        var indexByAddress = new Dictionary<ulong, int>();
+
+        foreach (var candidate in candidates)
+        {
+            if (candidate.BluetoothAddress != 0 &&
+                indexByAddress.TryGetValue(candidate.BluetoothAddress, out var existingIndex))
+            {
+                var existing = deduplicated[existingIndex];
+                deduplicated[existingIndex] = existing with
+                {
+                    ControlAddress = existing.ControlAddress ?? candidate.ControlAddress,
+                    OtherAddress = existing.OtherAddress ?? candidate.OtherAddress,
+                };
+                continue;
+            }
+
+            if (candidate.BluetoothAddress != 0)
+            {
+                indexByAddress[candidate.BluetoothAddress] = deduplicated.Count;
+            }
+
+            deduplicated.Add(candidate);
+        }
+
+        return deduplicated;
     }
 
     private BluetoothDeviceInfo? CreateRememberedDevice(DeviceProfile profile)
@@ -2400,25 +2639,46 @@ public partial class LinuxMainViewModel : ObservableObject
             _noiseControlCancellation?.Cancel();
             _pendingNoiseControl = null;
         }
-        if (_deviceClient is not null)
+        var clientToDispose = _deviceClient;
+        var connectionToDispose = _connection;
+        if (clientToDispose is not null)
         {
-            _deviceClient.StateChanged -= DeviceClient_StateChanged;
-            _deviceClient.ProtocolTrace -= DeviceClient_ProtocolTrace;
-            await _deviceClient.DisposeAsync();
-        }
-        else if (_connection is not null)
-        {
-            await _connection.DisposeAsync();
+            clientToDispose.StateChanged -= DeviceClient_StateChanged;
+            clientToDispose.ProtocolTrace -= DeviceClient_ProtocolTrace;
         }
 
         _deviceClient = null;
+        _disconnectHandledClient = null;
         _connection = null;
+
+        if (clientToDispose is not null)
+        {
+            await clientToDispose.DisposeAsync();
+        }
+        else if (connectionToDispose is not null)
+        {
+            await connectionToDispose.DisposeAsync();
+        }
+
         IsDeviceConnected = false;
         WearDetectionSupported = false;
-        EqualizerSupported = false;
-        EqualizerPresetsSupported = false;
-        EqualizerCapabilityStatus = T("Availability checked on connection", "Disponibilidade verificada ao conectar");
-        KeyFunctionsSupported = false;
+        if (!updateStatus && _reconnectPolicy.IsAutoReconnectPaused && IsN65Model && _hasConfirmedJieliCapabilities)
+        {
+            EqualizerSupported = true;
+            EqualizerPresetsSupported = true;
+            KeyFunctionsSupported = true;
+            EqualizerCapabilityStatus = T(
+                "Standby (on-demand) · changes reconnect automatically to apply",
+                "Em espera (sob demanda) · alterações reconectam automaticamente para aplicar");
+        }
+        else
+        {
+            EqualizerSupported = false;
+            EqualizerPresetsSupported = false;
+            EqualizerCapabilityStatus = T("Availability checked on connection", "Disponibilidade verificada ao conectar");
+            KeyFunctionsSupported = false;
+        }
+
         if (updateStatus)
         {
             ConnectionStatus = T("Control disconnected", "Controle desconectado");
@@ -2622,6 +2882,7 @@ public partial class LinuxMainViewModel : ObservableObject
 
             OnPropertyChanged(nameof(ChannelBalanceDisplay));
             OnPropertyChanged(nameof(GameModeDescription));
+            OnPropertyChanged(nameof(BluezTimeoutDiagnosticText));
             OnPropertyChanged(nameof(TrayToolTipText));
             OnPropertyChanged(nameof(SelectedEarbudGestures));
             TrayStateChanged?.Invoke(this, EventArgs.Empty);

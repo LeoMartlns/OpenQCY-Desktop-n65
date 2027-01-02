@@ -12,6 +12,25 @@ public static class BluezConfigDiagnostics
     public const int LinuxDefaultSupervisionTimeoutUnits = 42; // 420 ms kernel default
     public const int RecommendedSupervisionTimeoutUnits = 400; // 4000 ms (matches Windows/Android)
     public const int MinimumStableSupervisionTimeoutMs = 2000;
+    public const string RecommendedFixCommand =
+        "sudo python3 -c 'import os,re;exec(\"p=\\\"/etc/bluetooth/main.conf\\\"\\n" +
+        "lines=open(p,encoding=\\\"utf-8\\\").read().splitlines() if os.path.exists(p) else []\\n" +
+        "out,sec,done=[],None,False\\n" +
+        "for l in lines:\\n" +
+        " s=l.strip()\\n" +
+        " if s.startswith(\\\"[\\\") and s.endswith(\\\"]\\\"):\\n" +
+        "  if sec==\\\"le\\\" and not done: out.append(\\\"ConnectionSupervisionTimeout=400\\\"); done=True\\n" +
+        "  sec=s[1:-1].strip().lower(); out.append(l)\\n" +
+        " elif sec==\\\"le\\\" and re.match(\\\"^[#; \\\\t]*ConnectionSupervisionTimeout[ \\\\t]*=\\\",l,re.I):\\n" +
+        "  if not done: out.append(\\\"ConnectionSupervisionTimeout=400\\\"); done=True\\n" +
+        " else: out.append(l)\\n" +
+        "if not done:\\n" +
+        " if sec!=\\\"le\\\":\\n" +
+        "  if out and out[-1].strip(): out.append(\\\"\\\")\\n" +
+        "  out.append(\\\"[LE]\\\")\\n" +
+        " out.append(\\\"ConnectionSupervisionTimeout=400\\\")\\n" +
+        "os.makedirs(os.path.dirname(p),exist_ok=True)\\n" +
+        "open(p,\\\"w\\\",encoding=\\\"utf-8\\\").write(chr(10).join(out)+chr(10))\")' && sudo systemctl restart bluetooth";
 
     public static BluezLeConfigStatus InspectSystemConfig(string path = DefaultMainConfPath)
     {

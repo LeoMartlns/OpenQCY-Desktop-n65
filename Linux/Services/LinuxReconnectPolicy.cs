@@ -7,8 +7,9 @@ public sealed record ReconnectDecision(
 
 public sealed class LinuxReconnectPolicy
 {
-    public static readonly TimeSpan StableConnectionThreshold = TimeSpan.FromSeconds(30);
-    public static readonly TimeSpan InstabilityWindow = TimeSpan.FromSeconds(90);
+    public static readonly TimeSpan StableConnectionThreshold = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan InstabilityWindow = TimeSpan.FromMinutes(4);
+    public static readonly TimeSpan SustainedStabilityClearThreshold = TimeSpan.FromMinutes(3);
     public static readonly TimeSpan BackgroundRetryCooldown = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan[] IntentionalRestartDelays =
     [
@@ -42,6 +43,15 @@ public sealed class LinuxReconnectPolicy
     {
         _lastDisconnectAt = now;
 
+        if (IsAutoReconnectPaused)
+        {
+            _connectedAt = null;
+            return new ReconnectDecision(
+                ShouldReconnect: false,
+                Delays: [],
+                PausedDueToInstability: true);
+        }
+
         if (isIntentionalRestart)
         {
             _connectedAt = null;
@@ -64,7 +74,45 @@ public sealed class LinuxReconnectPolicy
     {
         _lastDisconnectAt = now;
         _connectedAt = null;
+
+        if (IsAutoReconnectPaused)
+        {
+            return new ReconnectDecision(
+                ShouldReconnect: false,
+                Delays: [],
+                PausedDueToInstability: true);
+        }
+
         return RecordUnexpectedDropInternal(now);
+    }
+
+    public ReconnectDecision RecordConnectFailure(DateTimeOffset now)
+    {
+        _lastDisconnectAt = now;
+        _connectedAt = null;
+
+        if (IsAutoReconnectPaused)
+        {
+            return new ReconnectDecision(
+                ShouldReconnect: false,
+                Delays: [],
+                PausedDueToInstability: true);
+        }
+
+        return RecordUnexpectedDropInternal(now);
+    }
+
+    public bool RecordSustainedStabilityIfElapsed(DateTimeOffset now)
+    {
+        if (!_connectedAt.HasValue || now - _connectedAt.Value < SustainedStabilityClearThreshold)
+        {
+            return false;
+        }
+
+        IsAutoReconnectPaused = false;
+        _consecutiveUnstableDrops = 0;
+        _recentUnexpectedDrops.Clear();
+        return true;
     }
 
     public void ResetForUserAction()

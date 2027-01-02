@@ -10,6 +10,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="OpenQCY.Linux.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Bluetooth.Abstractions\OpenQCY.Bluetooth.Abstractions.csproj" />
     <ProjectReference Include="..\Protocol\OpenQCY.Protocol.csproj" />
   </ItemGroup>
